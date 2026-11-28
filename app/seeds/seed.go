@@ -32,34 +32,48 @@ func CleanupObsolete(db *gorm.DB) error {
 	return nil
 }
 
-// SeedIfEmpty 当用户表为空时执行 thirteen-admin.sql 初始化。
-func SeedIfEmpty(db *gorm.DB) error {
+// SeedIfEmpty 当数据库为空时执行 thirteen-admin.sql 初始化；返回是否执行了种子。
+// 为避免清空已有数据，只要任一核心业务表非空就拒绝自动种子。
+func SeedIfEmpty(db *gorm.DB) (bool, error) {
 	var count int64
 	if err := db.Model(&models.User{}).Count(&count).Error; err != nil {
-		return fmt.Errorf("count users: %w", err)
+		return false, fmt.Errorf("count users: %w", err)
 	}
 	if count > 0 {
-		return nil
+		return false, nil
+	}
+	for _, table := range []string{"sys_dept", "sys_role", "sys_menu", "sys_post", "sys_config", "sys_dict_type", "sys_dict_data"} {
+		if err := db.Table(table).Count(&count).Error; err != nil {
+			return false, fmt.Errorf("count %s: %w", table, err)
+		}
+		if count > 0 {
+			return false, fmt.Errorf("数据库已部分初始化（%s 非空），拒绝执行种子以避免覆盖数据", table)
+		}
 	}
 	sqlPath, err := locateSeedSQL()
 	if err != nil {
-		return err
+		return false, err
 	}
 	raw, err := os.ReadFile(sqlPath)
 	if err != nil {
-		return fmt.Errorf("read thirteen-admin.sql: %w", err)
+		return false, fmt.Errorf("read thirteen-admin.sql: %w", err)
 	}
 	stmts := splitSQL(string(raw))
-	for _, stmt := range stmts {
-		stmt = strings.TrimSpace(stmt)
-		if stmt == "" {
-			continue
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		for _, stmt := range stmts {
+			stmt = strings.TrimSpace(stmt)
+			if stmt == "" {
+				continue
+			}
+			if err := tx.Exec(stmt).Error; err != nil {
+				return fmt.Errorf("exec sql: %w\nstmt: %s", err, truncate(stmt, 120))
+			}
 		}
-		if err := db.Exec(stmt).Error; err != nil {
-			return fmt.Errorf("exec sql: %w\nstmt: %s", err, truncate(stmt, 120))
-		}
+		return nil
+	}); err != nil {
+		return false, err
 	}
-	return nil
+	return true, nil
 }
 
 func locateSeedSQL() (string, error) {

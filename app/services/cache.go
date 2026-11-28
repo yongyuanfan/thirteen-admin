@@ -18,6 +18,9 @@ var cacheDefs = []cacheDef{
 	{Name: "sys_config", Prefix: "sys_config:", Remark: "系统配置缓存"},
 	{Name: "captcha", Prefix: "captcha:", Remark: "验证码缓存"},
 	{Name: "login_lock", Prefix: "login:lock:", Remark: "登录失败锁定"},
+	{Name: "dict_data", Prefix: "dict:data:", Remark: "字典数据缓存"},
+	{Name: "refresh_reuse", Prefix: "refresh:reuse:", Remark: "刷新令牌并发复用窗口"},
+	{Name: "refresh_used", Prefix: "refresh:used:", Remark: "刷新令牌使用记录"},
 }
 
 // CacheService 缓存监控。

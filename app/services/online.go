@@ -73,6 +73,72 @@ func (s *OnlineService) Get(ctx context.Context, tokenID string) (OnlineUser, er
 	return u, nil
 }
 
+// RemoveByUserName 删除某用户的全部在线会话（停用/删除/重置密码后使用）。
+func (s *OnlineService) RemoveByUserName(ctx context.Context, userName string) error {
+	if s.cache == nil || userName == "" {
+		return nil
+	}
+	var cursor uint64
+	for {
+		keys, next, err := s.cache.Scan(ctx, cursor, onlineKeyPref+"*", 100)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			val, err := s.cache.Get(ctx, key)
+			if err != nil {
+				continue
+			}
+			var u OnlineUser
+			if json.Unmarshal([]byte(val), &u) != nil {
+				continue
+			}
+			if u.UserName == userName {
+				_ = s.cache.Del(ctx, key)
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
+}
+
+// RemoveByUserNameExcept 删除某用户除 keepSid 外的在线会话。
+func (s *OnlineService) RemoveByUserNameExcept(ctx context.Context, userName, keepSid string) error {
+	if s.cache == nil || userName == "" {
+		return nil
+	}
+	keepKey := s.key(keepSid)
+	var cursor uint64
+	for {
+		keys, next, err := s.cache.Scan(ctx, cursor, onlineKeyPref+"*", 100)
+		if err != nil {
+			return err
+		}
+		for _, key := range keys {
+			if keepSid != "" && key == keepKey {
+				continue
+			}
+			val, err := s.cache.Get(ctx, key)
+			if err != nil {
+				continue
+			}
+			var u OnlineUser
+			if json.Unmarshal([]byte(val), &u) != nil {
+				continue
+			}
+			if u.UserName == userName {
+				_ = s.cache.Del(ctx, key)
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
+}
+
 // Remove 删除会话。
 func (s *OnlineService) Remove(ctx context.Context, tokenID string) error {
 	if s.cache == nil {

@@ -60,16 +60,17 @@
 | code | 含义 | 前端行为 |
 |------|------|----------|
 | `200` | 成功 | 正常处理 |
-| `401` | 未认证 / 会话过期 | 弹窗引导重新登录 |
-| `500` | 服务错误 | Message 错误提示 |
-| `601` | 业务警告 | Message 警告 |
+| `401` | 未认证 / 会话过期 | 强制重新登录 |
+| `403` | 已登录但无权限 | Message 警告 |
+| `500` | 服务错误 | Message 错误提示（响应含 requestId） |
+| `601` | 业务警告；未修改初始密码时为“请先修改初始密码” | Message 警告 |
 | 其它非 200 | 失败 | Notification 错误 |
 
 HTTP 状态码通常为 `200`；以响应体 `code` 为准。
 
 ## 4. 分页与排序（Query）
 
-列表类 `GET` 通用查询参数（`PageDomain`）：
+列表类 `GET` 通用查询参数（`PageDomain`）。排序字段只接受各接口白名单内的列名，非法值回退默认排序：
 
 | 参数 | 类型 | 说明 |
 |------|------|------|
@@ -159,7 +160,7 @@ DELETE /system/user/1,2,3
 # 登录
 curl -s -X POST 'http://localhost:8080/login' \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"admin123","code":"1","uuid":"..."}'
+  -d '{"username":"admin","password":"<初始随机密码>","code":"1","uuid":"..."}'
 
 # 带 Token 的业务请求
 curl -s 'http://localhost:8080/system/user/list?pageNum=1&pageSize=10' \

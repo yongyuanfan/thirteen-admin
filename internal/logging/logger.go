@@ -2,6 +2,7 @@ package logging
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ var (
 	mu       sync.Mutex
 	enabled  bool
 	logger   *slog.Logger
-	logFile  *os.File
+	logFile  *rotatingFile
 	minLevel slog.Level
 )
 
@@ -40,13 +41,13 @@ func Init(loggingConfig config.Logging) error {
 		return fmt.Errorf("create logging directory: %w", err)
 	}
 
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := newRotatingFile(filePath, 100*1024*1024, 5)
 	if err != nil {
 		return fmt.Errorf("open logging file %s: %w", filePath, err)
 	}
 
 	minLevel = parseLevel(loggingConfig.Level)
-	handler := slog.NewJSONHandler(file, &slog.HandlerOptions{
+	handler := slog.NewJSONHandler(io.MultiWriter(file, os.Stdout), &slog.HandlerOptions{
 		Level: minLevel,
 	})
 	logger = slog.New(handler)

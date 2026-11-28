@@ -1,16 +1,23 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
+
+	"thirteen-admin/internal/logging"
 
 	"github.com/gin-gonic/gin"
 )
+
+// ContextRequestIDKey gin.Context 中请求 ID 的键。
+const ContextRequestIDKey = "requestID"
 
 // 若依前端业务码（数字）。
 const (
 	CodeSuccess      = 200
 	CodeBadRequest   = 400
 	CodeUnauthorized = 401
+	CodeForbidden    = 403
 	CodeWarn         = 601
 	CodeError        = 500
 )
@@ -90,6 +97,11 @@ func (h *Handler) Unauthorized(ctx *gin.Context, message string) {
 	h.Fail(ctx, CodeUnauthorized, message)
 }
 
+// Forbidden 无权限。
+func (h *Handler) Forbidden(ctx *gin.Context, message string) {
+	h.Fail(ctx, CodeForbidden, message)
+}
+
 // Warn 业务警告。
 func (h *Handler) Warn(ctx *gin.Context, message string) {
 	h.Fail(ctx, CodeWarn, message)
@@ -105,13 +117,18 @@ func (h *Handler) Conflict(ctx *gin.Context, message string) {
 	h.Fail(ctx, CodeError, message)
 }
 
-// InternalError 服务内部错误。
+// InternalError 服务内部错误：详细错误只写服务端日志，响应仅返回请求 ID。
 func (h *Handler) InternalError(ctx *gin.Context, err error) {
-	if err == nil {
-		h.InternalErrorMsg(ctx, "内部服务错误")
-		return
+	requestID, _ := ctx.Get(ContextRequestIDKey)
+	id, _ := requestID.(string)
+	if err != nil {
+		logging.Error("internal error", "requestId", id, "path", ctx.Request.URL.Path, "error", err.Error())
 	}
-	h.InternalErrorMsg(ctx, err.Error())
+	message := "系统内部错误，请稍后重试"
+	if id != "" {
+		message = fmt.Sprintf("系统内部错误，请联系管理员（请求ID: %s）", id)
+	}
+	h.InternalErrorMsg(ctx, message)
 }
 
 // InternalErrorMsg 服务内部错误。

@@ -15,9 +15,9 @@ func registerOperLogRouter(g *gin.RouterGroup) {
 	h := hmonitor.OperLogHandler{}
 	r := g.Group("/monitor/operlog")
 	{
-		r.GET("/list", h.List)
-		r.DELETE("/clean", h.Clean)
-		r.POST("/export", h.Export)
-		r.DELETE("/:operId", h.Delete)
+		r.GET("/list", router.Perm("monitor:operlog:list"), h.List)
+		r.DELETE("/clean", router.Perm("monitor:operlog:remove"), h.Clean)
+		r.POST("/export", router.Perm("monitor:operlog:export"), h.Export)
+		r.DELETE("/:operId", router.Perm("monitor:operlog:remove"), h.Delete)
 	}
 }

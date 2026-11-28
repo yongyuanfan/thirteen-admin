@@ -2,7 +2,7 @@ package services
 
 import (
 	"errors"
-	"time"
+	"fmt"
 
 	"thirteen-admin/app/models"
 	"thirteen-admin/internal/base/service"
@@ -43,7 +43,7 @@ func (s *JobService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "id asc")
+	q = ApplyOrder(q, ctx, "id asc", "id", "job_name", "job_group", "status", "created_at")
 	var jobs []models.Job
 	if err := ApplyPage(q, page).Find(&jobs).Error; err != nil {
 		return 0, nil, err
@@ -87,12 +87,51 @@ func (s *JobService) Add(job *models.Job, operator string) error {
 	if job.Status == "" {
 		job.Status = "0"
 	}
+	if job.Concurrent != "" && job.Concurrent != "0" && job.Concurrent != "1" {
+		return errors.New("并发策略不合法")
+	}
+	if job.MisfirePolicy != "" && job.MisfirePolicy != "1" && job.MisfirePolicy != "2" && job.MisfirePolicy != "3" {
+		return errors.New("错失执行策略不合法")
+	}
+	if job.Status != "0" && job.Status != "1" {
+		return errors.New("任务状态不合法")
+	}
+	if !IsValidJobTarget(job.InvokeTarget) {
+		return fmt.Errorf("不支持的调用目标: %s（可用: %v）", job.InvokeTarget, JobTaskNames())
+	}
+	if err := ValidateCronExpression(job.CronExpression); err != nil {
+		return fmt.Errorf("cron 表达式不合法: %w", err)
+	}
 	job.CreatedBy = operator
 	return s.DB.Create(job).Error
 }
 
 // Edit 修改任务。
 func (s *JobService) Edit(job *models.Job, operator string) error {
+	if job.Concurrent != "" && job.Concurrent != "0" && job.Concurrent != "1" {
+		return errors.New("并发策略不合法")
+	}
+	if job.MisfirePolicy != "" && job.MisfirePolicy != "1" && job.MisfirePolicy != "2" && job.MisfirePolicy != "3" {
+		return errors.New("错失执行策略不合法")
+	}
+	if job.Status != "" && job.Status != "0" && job.Status != "1" {
+		return errors.New("任务状态不合法")
+	}
+	if !IsValidJobTarget(job.InvokeTarget) {
+		return fmt.Errorf("不支持的调用目标: %s（可用: %v）", job.InvokeTarget, JobTaskNames())
+	}
+	if err := ValidateCronExpression(job.CronExpression); err != nil {
+		return fmt.Errorf("cron 表达式不合法: %w", err)
+	}
+	var duplicate int64
+	if err := s.DB.Model(&models.Job{}).
+		Where("job_name = ? AND job_group = ? AND id <> ?", job.JobName, job.JobGroup, job.ID).
+		Count(&duplicate).Error; err != nil {
+		return err
+	}
+	if duplicate > 0 {
+		return errors.New("任务名称已存在")
+	}
 	job.UpdatedBy = operator
 	return s.DB.Model(job).Updates(map[string]any{
 		"job_name":        job.JobName,
@@ -117,30 +156,15 @@ func (s *JobService) Delete(ids []uint) error {
 
 // ChangeStatus 修改任务状态。
 func (s *JobService) ChangeStatus(id uint, status string) error {
+	if status != "0" && status != "1" {
+		return errors.New("任务状态不合法")
+	}
 	return s.DB.Model(&models.Job{}).Where("id = ?", id).Update("status", status).Error
-}
-
-// Run 立即执行任务并写入日志。
-func (s *JobService) Run(id uint) error {
-	var job models.Job
-	if err := s.DB.First(&job, id).Error; err != nil {
-		return err
-	}
-	now := time.Now()
-	log := &models.JobLog{
-		JobName:      job.JobName,
-		JobGroup:     job.JobGroup,
-		InvokeTarget: job.InvokeTarget,
-		JobMessage:   "执行成功",
-		Status:       "0",
-		StartTime:    &now,
-		EndTime:      &now,
-	}
-	return s.DB.Create(log).Error
 }
 
 // Export 导出任务 CSV 行。
 func (s *JobService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err
@@ -191,7 +215,7 @@ func (s *JobLogService) List(ctx *gin.Context) (int64, []map[string]any, error) 
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "start_time desc")
+	q = ApplyOrder(q, ctx, "start_time desc", "id", "job_name", "job_group", "status", "start_time")
 	var logs []models.JobLog
 	if err := ApplyPage(q, page).Find(&logs).Error; err != nil {
 		return 0, nil, err
@@ -218,6 +242,7 @@ func (s *JobLogService) Clean() error {
 
 // Export 导出任务日志 CSV 行。
 func (s *JobLogService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err

@@ -36,6 +36,7 @@ type Claims struct {
 type TokenPair struct {
 	AccessToken      string
 	RefreshToken     string
+	RefreshJTI       string
 	Sid              string
 	ExpiresIn        int // access 有效秒数
 	RefreshExpiresIn int // refresh 剩余有效秒数
@@ -127,6 +128,7 @@ func (m *JWTManager) IssuePair(userID uint, userName, sid string, refreshExp tim
 	return &TokenPair{
 		AccessToken:      access,
 		RefreshToken:     refresh,
+		RefreshJTI:       refreshJTI,
 		Sid:              sid,
 		ExpiresIn:        int(m.accessTTL.Seconds()),
 		RefreshExpiresIn: int(refreshExp.Sub(now).Seconds()),

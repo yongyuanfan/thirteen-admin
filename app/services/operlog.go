@@ -48,7 +48,7 @@ func (s *OperLogService) List(ctx *gin.Context) (int64, []map[string]any, error)
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "oper_time desc")
+	q = ApplyOrder(q, ctx, "oper_time desc", "id", "oper_time", "cost_time", "status", "business_type")
 	var logs []models.OperLog
 	if err := ApplyPage(q, page).Find(&logs).Error; err != nil {
 		return 0, nil, err
@@ -75,6 +75,7 @@ func (s *OperLogService) Clean() error {
 
 // Export 导出操作日志 CSV 行。
 func (s *OperLogService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err

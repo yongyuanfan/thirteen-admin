@@ -6,7 +6,7 @@ application:
     host: 0.0.0.0
     port: 8080
   jwt:
-    secret: your-jwt-secret
+    secret: ${JWT_SECRET}
     expires_in: 1800
     refresh_expires_in: 604800
     auto_refresh_token: true
@@ -17,18 +17,19 @@ application:
     file_path: runtime/logs/thirteen-admin.log
   database:
     driver: mysql
+    auto_migrate: true
     mysql:
       host: mysql-server
       port: 3306
       user: root
-      password: 123456
+      password: ${MYSQL_PASSWORD}
       database: thirteen-admin
       charset: utf8mb4
     postgres:
       host: postgres-server
       port: 5432
       user: root
-      password: 123456
+      password: ${POSTGRES_PASSWORD}
       database: thirteen-admin
   cache:
     driver: redis
@@ -37,5 +38,8 @@ application:
     redis:
       host: redis-server
       port: 6379
-      password: 123456
+      password: ${REDIS_PASSWORD}
       db: 0
+  features:
+    code_gen_enabled: false
+    swagger_enabled: false

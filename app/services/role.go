@@ -49,7 +49,7 @@ func (s *RoleService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "role_sort asc")
+	q = ApplyOrder(q, ctx, "role_sort asc", "id", "role_sort", "role_key", "role_name", "status", "created_at")
 	var roles []models.Role
 	if err := ApplyPage(q, page).Find(&roles).Error; err != nil {
 		return 0, nil, err
@@ -71,7 +71,16 @@ func (s *RoleService) Get(id uint) (map[string]any, error) {
 }
 
 // Add 新增角色。
-func (s *RoleService) Add(role *models.Role, menuIDs []uint, operator string) error {
+func (s *RoleService) Add(role *models.Role, menuIDs []uint, operator string, actorID uint) error {
+	if err := EnsureRoleKeyAllowed(s.DB, actorID, role.RoleKey); err != nil {
+		return err
+	}
+	if err := EnsureDataScopeAllowed(s.DB, actorID, role.DataScope); err != nil {
+		return err
+	}
+	if err := EnsureMenusGrantable(s.DB, actorID, menuIDs); err != nil {
+		return err
+	}
 	var count int64
 	if err := s.DB.Model(&models.Role{}).Where("role_key = ? AND del_flag = ?", role.RoleKey, "0").Count(&count).Error; err != nil {
 		return err
@@ -80,6 +89,9 @@ func (s *RoleService) Add(role *models.Role, menuIDs []uint, operator string) er
 		return errors.New("新增角色'" + role.RoleName + "'失败，角色权限已存在")
 	}
 	role.DelFlag = "0"
+	if role.Status == "" {
+		role.Status = "0"
+	}
 	role.CreatedBy = operator
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(role).Error; err != nil {
@@ -90,9 +102,34 @@ func (s *RoleService) Add(role *models.Role, menuIDs []uint, operator string) er
 }
 
 // Edit 修改角色。
-func (s *RoleService) Edit(role *models.Role, menuIDs []uint, operator string) error {
+func (s *RoleService) Edit(role *models.Role, menuIDs []uint, operator string, actorID uint) error {
+	if err := EnsureRoleTargetAllowed(actorID, role.ID); err != nil {
+		return err
+	}
+	if err := EnsureRoleManageable(s.DB, actorID, role.ID); err != nil {
+		return err
+	}
 	if role.ID == 1 {
-		return errors.New("不允许操作超级管理员角色")
+		role.RoleKey = "admin"
+		role.Status = "0"
+	}
+	if err := EnsureRoleKeyAllowed(s.DB, actorID, role.RoleKey); err != nil {
+		return err
+	}
+	if err := EnsureDataScopeAllowed(s.DB, actorID, role.DataScope); err != nil {
+		return err
+	}
+	if err := EnsureMenusGrantable(s.DB, actorID, menuIDs); err != nil {
+		return err
+	}
+	var duplicate int64
+	if err := s.DB.Model(&models.Role{}).
+		Where("role_key = ? AND del_flag = ? AND id <> ?", role.RoleKey, "0", role.ID).
+		Count(&duplicate).Error; err != nil {
+		return err
+	}
+	if duplicate > 0 {
+		return errors.New("角色权限字符已存在")
 	}
 	role.UpdatedBy = operator
 	return s.DB.Transaction(func(tx *gorm.DB) error {
@@ -114,9 +151,15 @@ func (s *RoleService) Edit(role *models.Role, menuIDs []uint, operator string) e
 }
 
 // DataScope 保存数据权限。
-func (s *RoleService) DataScope(role *models.Role, deptIDs []uint, operator string) error {
-	if role.ID == 1 {
-		return errors.New("不允许操作超级管理员角色")
+func (s *RoleService) DataScope(role *models.Role, deptIDs []uint, operator string, actorID uint) error {
+	if err := EnsureRoleTargetAllowed(actorID, role.ID); err != nil {
+		return err
+	}
+	if err := EnsureRoleManageable(s.DB, actorID, role.ID); err != nil {
+		return err
+	}
+	if err := EnsureDataScopeAllowed(s.DB, actorID, role.DataScope); err != nil {
+		return err
 	}
 	role.UpdatedBy = operator
 	return s.DB.Transaction(func(tx *gorm.DB) error {
@@ -140,7 +183,13 @@ func (s *RoleService) DataScope(role *models.Role, deptIDs []uint, operator stri
 }
 
 // ChangeStatus 修改状态。
-func (s *RoleService) ChangeStatus(roleID uint, status, operator string) error {
+func (s *RoleService) ChangeStatus(roleID uint, status, operator string, actorID uint) error {
+	if err := EnsureRoleTargetAllowed(actorID, roleID); err != nil {
+		return err
+	}
+	if err := EnsureRoleManageable(s.DB, actorID, roleID); err != nil {
+		return err
+	}
 	if roleID == 1 {
 		return errors.New("不允许操作超级管理员角色")
 	}
@@ -151,13 +200,19 @@ func (s *RoleService) ChangeStatus(roleID uint, status, operator string) error {
 }
 
 // Delete 删除角色。
-func (s *RoleService) Delete(ids []uint) error {
+func (s *RoleService) Delete(ids []uint, actorID uint) error {
 	if len(ids) == 0 {
 		return errors.New("请选择要删除的数据")
 	}
 	for _, id := range ids {
 		if id == 1 {
-			return errors.New("不允许操作超级管理员角色")
+			return errors.New("不允许删除超级管理员角色")
+		}
+		if err := EnsureRoleTargetAllowed(actorID, id); err != nil {
+			return err
+		}
+		if err := EnsureRoleManageable(s.DB, actorID, id); err != nil {
+			return err
 		}
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
@@ -185,22 +240,50 @@ func (s *RoleService) UnallocatedList(ctx *gin.Context) (int64, []map[string]any
 }
 
 // CancelAuthUser 取消单个授权。
-func (s *RoleService) CancelAuthUser(userID, roleID uint) error {
+func (s *RoleService) CancelAuthUser(userID, roleID uint, actorID uint) error {
+	if err := EnsureRoleTargetAllowed(actorID, roleID); err != nil {
+		return err
+	}
+	if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+		return err
+	}
 	return s.DB.Where("user_id = ? AND role_id = ?", userID, roleID).Delete(&models.UserRole{}).Error
 }
 
 // CancelAuthUserAll 批量取消授权。
-func (s *RoleService) CancelAuthUserAll(roleID uint, userIDs []uint) error {
+func (s *RoleService) CancelAuthUserAll(roleID uint, userIDs []uint, actorID uint) error {
+	if err := EnsureRoleTargetAllowed(actorID, roleID); err != nil {
+		return err
+	}
 	if len(userIDs) == 0 {
 		return errors.New("请选择要取消授权的用户")
+	}
+	for _, userID := range userIDs {
+		if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+			return err
+		}
 	}
 	return s.DB.Where("role_id = ? AND user_id IN ?", roleID, userIDs).Delete(&models.UserRole{}).Error
 }
 
 // SelectAuthUserAll 批量授权。
-func (s *RoleService) SelectAuthUserAll(roleID uint, userIDs []uint) error {
+func (s *RoleService) SelectAuthUserAll(roleID uint, userIDs []uint, actorID uint) error {
+	if err := EnsureRoleTargetAllowed(actorID, roleID); err != nil {
+		return err
+	}
+	if err := EnsureRoleManageable(s.DB, actorID, roleID); err != nil {
+		return err
+	}
+	if err := EnsureRolesAssignable(s.DB, actorID, []uint{roleID}); err != nil {
+		return err
+	}
 	if len(userIDs) == 0 {
 		return errors.New("请选择要授权的用户")
+	}
+	for _, userID := range userIDs {
+		if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+			return err
+		}
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		for _, userID := range userIDs {
@@ -237,6 +320,7 @@ func (s *RoleService) DeptTree(roleID uint) ([]map[string]any, []uint, error) {
 
 // Export 导出角色。
 func (s *RoleService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err
@@ -282,6 +366,19 @@ func (s *RoleService) authUserList(ctx *gin.Context, allocated bool) (int64, []m
 	}
 	if phone := ctx.Query("phonenumber"); phone != "" {
 		q = q.Where("phonenumber LIKE ?", "%"+phone+"%")
+	}
+	scope, err := ResolveDataScope(s.DB, ContextUserID(ctx))
+	if err != nil {
+		return 0, nil, err
+	}
+	if !scope.All {
+		if scope.SelfOnly {
+			q = q.Where("id = ?", ContextUserID(ctx))
+		} else if len(scope.DeptIDs) == 0 {
+			q = q.Where("1 = 0")
+		} else {
+			q = q.Where("dept_id IN ?", scope.DeptIDs)
+		}
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {

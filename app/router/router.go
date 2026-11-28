@@ -1,9 +1,12 @@
 package router
 
 import (
+	"context"
 	"net/http"
+	"time"
 
 	"thirteen-admin/app/middlewares"
+	"thirteen-admin/internal/storage"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,6 +24,16 @@ func RegisterNoCheckRole(fn func(*gin.RouterGroup)) {
 // RegisterCheckRole 注册需要认证的路由。
 func RegisterCheckRole(fn func(*gin.RouterGroup)) {
 	routerCheckRole = append(routerCheckRole, fn)
+}
+
+// Perm 为单条路由声明所需权限（任一满足即可）。
+func Perm(perms ...string) gin.HandlerFunc {
+	return middlewares.RequirePerm(perms...)
+}
+
+// Admin 仅允许超级管理员访问。
+func Admin() gin.HandlerFunc {
+	return middlewares.RequireAdmin()
 }
 
 // InitRouter 初始化路由。
@@ -44,5 +57,24 @@ func registerBaseRouter(engine *gin.Engine) {
 			"code": 200,
 			"msg":  "pong",
 		})
+	})
+	engine.GET("/healthz", func(ctx *gin.Context) {
+		db := storage.GetDB()
+		if db == nil {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"status": "db_not_initialized"})
+			return
+		}
+		sqlDB, err := db.DB()
+		if err != nil {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"status": "db_unavailable"})
+			return
+		}
+		pingCtx, cancel := context.WithTimeout(ctx.Request.Context(), 2*time.Second)
+		defer cancel()
+		if err := sqlDB.PingContext(pingCtx); err != nil {
+			ctx.JSON(http.StatusServiceUnavailable, gin.H{"status": "db_unreachable"})
+			return
+		}
+		ctx.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 }

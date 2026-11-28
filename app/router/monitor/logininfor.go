@@ -15,10 +15,10 @@ func registerLogininforRouter(g *gin.RouterGroup) {
 	h := hmonitor.LogininforHandler{}
 	r := g.Group("/monitor/logininfor")
 	{
-		r.GET("/list", h.List)
-		r.GET("/unlock/:userName", h.Unlock)
-		r.DELETE("/clean", h.Clean)
-		r.POST("/export", h.Export)
-		r.DELETE("/:infoId", h.Delete)
+		r.GET("/list", router.Perm("monitor:logininfor:list"), h.List)
+		r.GET("/unlock/:userName", router.Perm("monitor:logininfor:unlock"), h.Unlock)
+		r.DELETE("/clean", router.Perm("monitor:logininfor:remove"), h.Clean)
+		r.POST("/export", router.Perm("monitor:logininfor:export"), h.Export)
+		r.DELETE("/:infoId", router.Perm("monitor:logininfor:remove"), h.Delete)
 	}
 }

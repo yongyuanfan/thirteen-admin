@@ -110,7 +110,7 @@
 ### 请求体
 
 ```json
-{ "userId": 2, "password": "123456" }
+{ "userId": 2, "password": "StrongPass9#" }
 ```
 
 ---

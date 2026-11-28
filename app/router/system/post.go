@@ -15,11 +15,11 @@ func registerPostRouter(g *gin.RouterGroup) {
 	h := hsystem.PostHandler{}
 	r := g.Group("/system/post")
 	{
-		r.GET("/list", h.List)
-		r.GET("/:postId", h.Get)
-		r.POST("", h.Add)
-		r.POST("/export", h.Export)
-		r.PUT("", h.Edit)
-		r.DELETE("/:postId", h.Delete)
+		r.GET("/list", router.Perm("system:post:list"), h.List)
+		r.GET("/:postId", router.Perm("system:post:query"), h.Get)
+		r.POST("", router.Perm("system:post:add"), h.Add)
+		r.POST("/export", router.Perm("system:post:export"), h.Export)
+		r.PUT("", router.Perm("system:post:edit"), h.Edit)
+		r.DELETE("/:postId", router.Perm("system:post:remove"), h.Delete)
 	}
 }

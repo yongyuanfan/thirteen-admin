@@ -14,7 +14,7 @@
 ```json
 {
   "username": "admin",
-  "password": "admin123",
+  "password": "<初始随机密码>",
   "code": "12",
   "uuid": "验证码缓存 key"
 }
@@ -35,18 +35,32 @@
 {
   "code": 200,
   "msg": "操作成功",
-  "token": "eyJhbGciOiJIUzI1NiIs..."
+  "token": "eyJhbGciOiJIUzI1NiIs...",
+  "expiresIn": 1800,
+  "refreshExpiresIn": 604800
 }
 ```
 
-`token` 在根级（非 `data` 内）。
+`token` 在根级（非 `data` 内）。refresh token 只通过 `Set-Cookie: thirteen_refresh=...; HttpOnly; Secure; SameSite=Strict; Path=/` 下发，不会出现在响应体中。
 
 ### curl
 
 ```bash
 curl -s -X POST 'http://localhost:8080/login' \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"admin123","code":"1","uuid":"xxx"}'
+  -d '{"username":"admin","password":"<初始随机密码>","code":"1","uuid":"xxx"}'
+```
+
+---
+
+## POST `/refresh`
+
+使用 HttpOnly refresh cookie 换发新的 access token（也兼容 body `refreshToken`）。**无需 Authorization。**
+
+并发/网络重试时服务端有 60 秒复用窗口，会返回同一组新 token；超过窗口重复使用会吊销整个会话。
+
+```json
+{ "code": 200, "msg": "操作成功", "token": "...", "expiresIn": 1800 }
 ```
 
 ---
@@ -61,7 +75,7 @@ curl -s -X POST 'http://localhost:8080/login' \
 ```json
 {
   "username": "newuser",
-  "password": "pass123",
+  "password": "StrongPass9#",
   "code": "12",
   "uuid": "..."
 }
@@ -139,6 +153,8 @@ curl -s -X POST 'http://localhost:8080/login' \
 
 ## POST `/logout`
 
+退出登录：按 cookie/body 中的 refresh token 找到 sid 并吊销会话，同时清除 `thirteen_refresh` cookie。**无需 Authorization。**
+
 退出登录。**需要 Token。**
 
 ### 响应
@@ -154,7 +170,7 @@ curl -s -X POST 'http://localhost:8080/login' \
 ### 请求体
 
 ```json
-{ "password": "admin123" }
+{ "password": "<登录密码>" }
 ```
 
 ### 响应

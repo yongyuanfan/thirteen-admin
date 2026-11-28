@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"net/http"
 	"strings"
 
 	"thirteen-admin/app/runtime"
@@ -42,17 +43,39 @@ type logoutReq struct {
 	RefreshToken string `json:"refreshToken"`
 }
 
+const refreshCookieName = "thirteen_refresh"
+
 func (e *AuthHandler) authService(c *gin.Context) (*services.AuthService, error) {
 	if err := e.MakeContext(c).MakeOrm().Errors; err != nil {
 		return nil, err
 	}
-	return services.NewAuthService(e.Orm, runtime.JWT(), runtime.Captcha(), runtime.Online()), nil
+	return services.NewAuthService(e.Orm, runtime.JWT(), runtime.Captcha(), runtime.Online(), runtime.Cache()), nil
+}
+
+func setRefreshCookie(c *gin.Context, token string, maxAge int) {
+	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(refreshCookieName, token, maxAge, "/", "", secure, true)
+}
+
+func clearRefreshCookie(c *gin.Context) {
+	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+	c.SetSameSite(http.SameSiteStrictMode)
+	c.SetCookie(refreshCookieName, "", -1, "/", "", secure, true)
+}
+
+func refreshTokenFromRequest(c *gin.Context, bodyToken string) string {
+	if token := strings.TrimSpace(bodyToken); token != "" {
+		return token
+	}
+	token, _ := c.Cookie(refreshCookieName)
+	return strings.TrimSpace(token)
 }
 
 func tokenPairResp(pair *services.TokenPair) gin.H {
+	// refresh token 只通过 HttpOnly Cookie 下发，不进入响应体/JS。
 	return gin.H{
 		"token":            pair.AccessToken,
-		"refreshToken":     pair.RefreshToken,
 		"expiresIn":        pair.ExpiresIn,
 		"refreshExpiresIn": pair.RefreshExpiresIn,
 	}
@@ -77,13 +100,15 @@ func (e AuthHandler) Login(c *gin.Context) {
 			e.Fail(c, handler.CodeError, err.Error())
 		case errors.Is(err, services.ErrUserDisabled):
 			e.Fail(c, handler.CodeError, err.Error())
-		case errors.Is(err, services.ErrInvalidCredentials):
+		case errors.Is(err, services.ErrInvalidCredentials),
+			errors.Is(err, services.ErrAccountLocked):
 			e.Fail(c, handler.CodeError, err.Error())
 		default:
 			e.InternalError(c, err)
 		}
 		return
 	}
+	setRefreshCookie(c, pair.RefreshToken, pair.RefreshExpiresIn)
 	e.OK(c, tokenPairResp(pair))
 }
 
@@ -95,11 +120,13 @@ func (e AuthHandler) Refresh(c *gin.Context) {
 		return
 	}
 	var req refreshReq
-	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.RefreshToken) == "" {
-		e.BadRequest(c, "参数错误")
+	_ = c.ShouldBindJSON(&req)
+	refreshToken := refreshTokenFromRequest(c, req.RefreshToken)
+	if refreshToken == "" {
+		e.Unauthorized(c, "登录状态已过期")
 		return
 	}
-	pair, err := s.Refresh(c, req.RefreshToken, c.ClientIP(), c.Request.UserAgent())
+	pair, err := s.Refresh(c, refreshToken, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrExpiredToken),
@@ -113,6 +140,7 @@ func (e AuthHandler) Refresh(c *gin.Context) {
 		}
 		return
 	}
+	setRefreshCookie(c, pair.RefreshToken, pair.RefreshExpiresIn)
 	e.OK(c, tokenPairResp(pair))
 }
 
@@ -192,7 +220,9 @@ func (e AuthHandler) Logout(c *gin.Context) {
 	if strings.HasPrefix(header, prefix) {
 		accessToken = strings.TrimSpace(strings.TrimPrefix(header, prefix))
 	}
-	_ = s.Logout(c, accessToken, req.RefreshToken)
+	refreshToken := refreshTokenFromRequest(c, req.RefreshToken)
+	_ = s.Logout(c, accessToken, refreshToken)
+	clearRefreshCookie(c)
 	e.SuccessMsg(c, "退出成功")
 }
 

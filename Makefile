@@ -9,6 +9,16 @@
 #   make push-image                     构建并推送 Docker 镜像到测试私有仓库
 #   make push-image IMAGE_TAG=1.0.4     指定镜像版本标签
 
+# 代码质量
+fmt:
+	gofmt -w app cmd internal main.go
+
+vet:
+	go vet ./...
+
+test:
+	go test -race ./...
+
 # ---------------------------------------------------------------------------
 # 本地二进制构建
 # ---------------------------------------------------------------------------
@@ -27,8 +37,8 @@ LDFLAGS := -w -s
 # 测试服务器（二进制 scp 上传）
 # ---------------------------------------------------------------------------
 
-REMOTE_USER := huyong
-REMOTE_HOST := 148.70.103.64
+REMOTE_USER ?= huyong
+REMOTE_HOST ?= 148.70.103.64
 REMOTE_PATH := ~/
 
 # ---------------------------------------------------------------------------
@@ -36,8 +46,8 @@ REMOTE_PATH := ~/
 # ---------------------------------------------------------------------------
 
 # 测试环境 registry 地址
-DOCKER_REGISTRY := 148.70.103.64:5000
-DOCKER_IMAGE := thirteen-admin-server
+DOCKER_REGISTRY ?= 148.70.103.64:5000
+DOCKER_IMAGE ?= thirteen-admin-server
 # 镜像标签，可通过命令行覆盖，例如：make push-image IMAGE_TAG=1.0.4
 IMAGE_TAG ?= latest
 # 多架构构建目标：Apple Silicon / ARM 服务器 + x86_64 服务器

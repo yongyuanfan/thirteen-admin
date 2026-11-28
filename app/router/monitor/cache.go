@@ -15,12 +15,12 @@ func registerCacheRouter(g *gin.RouterGroup) {
 	h := hmonitor.CacheHandler{}
 	r := g.Group("/monitor/cache")
 	{
-		r.GET("", h.GetInfo)
-		r.GET("/getNames", h.GetNames)
-		r.DELETE("/clearCacheAll", h.ClearCacheAll)
-		r.DELETE("/clearCacheName/:cacheName", h.ClearCacheName)
-		r.DELETE("/clearCacheKey/:cacheKey", h.ClearCacheKey)
-		r.GET("/getKeys/:cacheName", h.GetKeys)
-		r.GET("/getValue/:cacheName/*cacheKey", h.GetValue)
+		r.GET("", router.Perm("monitor:cache:list"), h.GetInfo)
+		r.GET("/getNames", router.Perm("monitor:cache:list"), h.GetNames)
+		r.DELETE("/clearCacheAll", router.Admin(), h.ClearCacheAll)
+		r.DELETE("/clearCacheName/:cacheName", router.Admin(), h.ClearCacheName)
+		r.DELETE("/clearCacheKey/:cacheKey", router.Admin(), h.ClearCacheKey)
+		r.GET("/getKeys/:cacheName", router.Perm("monitor:cache:list"), h.GetKeys)
+		r.GET("/getValue/:cacheName/*cacheKey", router.Perm("monitor:cache:list"), h.GetValue)
 	}
 }

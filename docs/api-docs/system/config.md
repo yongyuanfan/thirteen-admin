@@ -42,7 +42,7 @@ Query：`configName`、`configKey`、`configType`、`params[beginTime/endTime]`�
 ```json
 {
   "code": 200,
-  "msg": "123456"
+  "msg": "ChangeMe@2026"
 }
 ```
 

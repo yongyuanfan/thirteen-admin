@@ -38,7 +38,7 @@ func (s *PostService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "post_sort asc")
+	q = ApplyOrder(q, ctx, "post_sort asc", "id", "post_sort", "post_code", "post_name", "status", "created_at")
 	var posts []models.Post
 	if err := ApplyPage(q, page).Find(&posts).Error; err != nil {
 		return 0, nil, err
@@ -93,6 +93,7 @@ func (s *PostService) Delete(ids []uint) error {
 
 // Export 导出岗位 CSV 行。
 func (s *PostService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err

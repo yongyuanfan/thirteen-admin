@@ -38,7 +38,7 @@ func (s *ConfigService) List(ctx *gin.Context) (int64, []map[string]any, error) 
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "id asc")
+	q = ApplyOrder(q, ctx, "id asc", "id", "config_name", "config_key", "config_type", "created_at")
 	var configs []models.Config
 	if err := ApplyPage(q, page).Find(&configs).Error; err != nil {
 		return 0, nil, err
@@ -104,6 +104,7 @@ func (s *ConfigService) Delete(ids []uint) error {
 
 // Export 导出参数 CSV 行。
 func (s *ConfigService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err

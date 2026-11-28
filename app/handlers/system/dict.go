@@ -135,6 +135,15 @@ func (e DictHandler) TypeDelete(c *gin.Context) {
 
 // TypeRefreshCache DELETE /system/dict/type/refreshCache
 func (e DictHandler) TypeRefreshCache(c *gin.Context) {
+	s := services.DictService{}
+	if err := e.MakeContext(c).MakeOrm().MakeService(&s.Service).Errors; err != nil {
+		e.InternalError(c, err)
+		return
+	}
+	if err := s.RefreshCache(); err != nil {
+		e.InternalError(c, err)
+		return
+	}
 	e.SuccessMsg(c, "刷新缓存成功")
 }
 

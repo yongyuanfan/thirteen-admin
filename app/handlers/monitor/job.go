@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"thirteen-admin/app/models"
+	"thirteen-admin/app/runtime"
 	"thirteen-admin/app/services"
 	"thirteen-admin/internal/base/handler"
 
@@ -90,6 +91,7 @@ func (e JobHandler) Add(c *gin.Context) {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	reloadJobScheduler()
 	e.SuccessMsg(c, "新增成功")
 }
 
@@ -117,9 +119,10 @@ func (e JobHandler) Edit(c *gin.Context) {
 	}
 	job.ID = req.JobID
 	if err := s.Edit(job, services.ContextUserName(c)); err != nil {
-		e.InternalError(c, err)
+		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	reloadJobScheduler()
 	e.SuccessMsg(c, "修改成功")
 }
 
@@ -139,6 +142,7 @@ func (e JobHandler) Delete(c *gin.Context) {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	reloadJobScheduler()
 	e.SuccessMsg(c, "删除成功")
 }
 
@@ -160,9 +164,10 @@ func (e JobHandler) ChangeStatus(c *gin.Context) {
 		return
 	}
 	if err := s.ChangeStatus(req.JobID, req.Status); err != nil {
-		e.InternalError(c, err)
+		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	reloadJobScheduler()
 	e.SuccessMsg(c, "修改成功")
 }
 
@@ -183,8 +188,13 @@ func (e JobHandler) Run(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.Run(req.JobID); err != nil {
-		e.InternalError(c, err)
+	scheduler := runtime.Scheduler()
+	if scheduler == nil {
+		e.InternalErrorMsg(c, "任务调度器未初始化")
+		return
+	}
+	if err := scheduler.RunNow(c.Request.Context(), req.JobID); err != nil {
+		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
 	e.SuccessMsg(c, "执行成功")
@@ -241,6 +251,7 @@ func (e JobLogHandler) Delete(c *gin.Context) {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	reloadJobScheduler()
 	e.SuccessMsg(c, "删除成功")
 }
 
@@ -271,4 +282,10 @@ func (e JobLogHandler) Export(c *gin.Context) {
 		return
 	}
 	services.WriteCSV(c, "jobLog.csv", []string{"日志编号", "任务名称", "任务组名", "执行状态", "日志信息", "执行时间"}, rows)
+}
+
+func reloadJobScheduler() {
+	if scheduler := runtime.Scheduler(); scheduler != nil {
+		scheduler.Reload()
+	}
 }

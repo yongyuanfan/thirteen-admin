@@ -14,18 +14,18 @@ func DeptToMap(d *models.Dept) map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"deptId":     d.ID,
-		"parentId":   d.ParentID,
-		"ancestors":  d.Ancestors,
-		"deptName":   d.DeptName,
-		"orderNum":   d.OrderNum,
-		"leader":     d.Leader,
-		"phone":      d.Phone,
-		"email":      d.Email,
-		"status":     d.Status,
-		"createdBy":   d.CreatedBy,
+		"deptId":    d.ID,
+		"parentId":  d.ParentID,
+		"ancestors": d.Ancestors,
+		"deptName":  d.DeptName,
+		"orderNum":  d.OrderNum,
+		"leader":    d.Leader,
+		"phone":     d.Phone,
+		"email":     d.Email,
+		"status":    d.Status,
+		"createdBy": d.CreatedBy,
 		"createdAt": FormatTimeVal(d.CreatedAt),
-		"updatedBy":   d.UpdatedBy,
+		"updatedBy": d.UpdatedBy,
 		"updatedAt": FormatTimeVal(d.UpdatedAt),
 	}
 }
@@ -36,26 +36,26 @@ func MenuToMap(m *models.Menu) map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"menuId":     m.ID,
-		"menuName":   m.MenuName,
-		"parentId":   m.ParentID,
-		"orderNum":   m.OrderNum,
-		"path":       m.Path,
-		"component":  m.Component,
-		"query":      m.Query,
-		"routeName":  m.RouteName,
-		"isFrame":    strconv.Itoa(m.IsFrame),
-		"isCache":    strconv.Itoa(m.IsCache),
-		"menuType":   m.MenuType,
-		"visible":    m.Visible,
-		"status":     m.Status,
-		"perms":      m.Perms,
-		"icon":       m.Icon,
-		"createdBy":   m.CreatedBy,
+		"menuId":    m.ID,
+		"menuName":  m.MenuName,
+		"parentId":  m.ParentID,
+		"orderNum":  m.OrderNum,
+		"path":      m.Path,
+		"component": m.Component,
+		"query":     m.Query,
+		"routeName": m.RouteName,
+		"isFrame":   strconv.Itoa(m.IsFrame),
+		"isCache":   strconv.Itoa(m.IsCache),
+		"menuType":  m.MenuType,
+		"visible":   m.Visible,
+		"status":    m.Status,
+		"perms":     m.Perms,
+		"icon":      m.Icon,
+		"createdBy": m.CreatedBy,
 		"createdAt": FormatTimeVal(m.CreatedAt),
-		"updatedBy":   m.UpdatedBy,
+		"updatedBy": m.UpdatedBy,
 		"updatedAt": FormatTimeVal(m.UpdatedAt),
-		"remark":     m.Remark,
+		"remark":    m.Remark,
 	}
 }
 
@@ -65,16 +65,16 @@ func PostToMap(p *models.Post) map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"postId":     p.ID,
-		"postCode":   p.PostCode,
-		"postName":   p.PostName,
-		"postSort":   p.PostSort,
-		"status":     p.Status,
-		"createdBy":   p.CreatedBy,
+		"postId":    p.ID,
+		"postCode":  p.PostCode,
+		"postName":  p.PostName,
+		"postSort":  p.PostSort,
+		"status":    p.Status,
+		"createdBy": p.CreatedBy,
 		"createdAt": FormatTimeVal(p.CreatedAt),
-		"updatedBy":   p.UpdatedBy,
+		"updatedBy": p.UpdatedBy,
 		"updatedAt": FormatTimeVal(p.UpdatedAt),
-		"remark":     p.Remark,
+		"remark":    p.Remark,
 	}
 }
 
@@ -89,10 +89,10 @@ func ConfigToMap(c *models.Config) map[string]any {
 		"configKey":   c.ConfigKey,
 		"configValue": c.ConfigValue,
 		"configType":  c.ConfigType,
-		"createdBy":    c.CreatedBy,
-		"createdAt":  FormatTimeVal(c.CreatedAt),
-		"updatedBy":    c.UpdatedBy,
-		"updatedAt":  FormatTimeVal(c.UpdatedAt),
+		"createdBy":   c.CreatedBy,
+		"createdAt":   FormatTimeVal(c.CreatedAt),
+		"updatedBy":   c.UpdatedBy,
+		"updatedAt":   FormatTimeVal(c.UpdatedAt),
 		"remark":      c.Remark,
 	}
 }
@@ -103,15 +103,15 @@ func DictTypeToMap(d *models.DictType) map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"dictId":     d.ID,
-		"dictName":   d.DictName,
-		"dictType":   d.DictType,
-		"status":     d.Status,
-		"createdBy":   d.CreatedBy,
+		"dictId":    d.ID,
+		"dictName":  d.DictName,
+		"dictType":  d.DictType,
+		"status":    d.Status,
+		"createdBy": d.CreatedBy,
 		"createdAt": FormatTimeVal(d.CreatedAt),
-		"updatedBy":   d.UpdatedBy,
+		"updatedBy": d.UpdatedBy,
 		"updatedAt": FormatTimeVal(d.UpdatedAt),
-		"remark":     d.Remark,
+		"remark":    d.Remark,
 	}
 }
 
@@ -121,20 +121,20 @@ func DictDataToMap(d *models.DictData) map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"dictCode":   d.ID,
-		"dictSort":   d.DictSort,
-		"dictLabel":  d.DictLabel,
-		"dictValue":  d.DictValue,
-		"dictType":   d.DictType,
-		"cssClass":   d.CSSClass,
-		"listClass":  d.ListClass,
-		"isDefault":  d.IsDefault,
-		"status":     d.Status,
-		"createdBy":   d.CreatedBy,
+		"dictCode":  d.ID,
+		"dictSort":  d.DictSort,
+		"dictLabel": d.DictLabel,
+		"dictValue": d.DictValue,
+		"dictType":  d.DictType,
+		"cssClass":  d.CSSClass,
+		"listClass": d.ListClass,
+		"isDefault": d.IsDefault,
+		"status":    d.Status,
+		"createdBy": d.CreatedBy,
 		"createdAt": FormatTimeVal(d.CreatedAt),
-		"updatedBy":   d.UpdatedBy,
+		"updatedBy": d.UpdatedBy,
 		"updatedAt": FormatTimeVal(d.UpdatedAt),
-		"remark":     d.Remark,
+		"remark":    d.Remark,
 	}
 }
 
@@ -153,10 +153,10 @@ func NoticeToMap(n *models.Notice) map[string]any {
 		"noticeType":    n.NoticeType,
 		"noticeContent": content,
 		"status":        n.Status,
-		"createdBy":      n.CreatedBy,
-		"createdAt":    FormatTimeVal(n.CreatedAt),
-		"updatedBy":      n.UpdatedBy,
-		"updatedAt":    FormatTimeVal(n.UpdatedAt),
+		"createdBy":     n.CreatedBy,
+		"createdAt":     FormatTimeVal(n.CreatedAt),
+		"updatedBy":     n.UpdatedBy,
+		"updatedAt":     FormatTimeVal(n.UpdatedAt),
 		"remark":        n.Remark,
 	}
 }
@@ -175,10 +175,10 @@ func RoleToMap(r *models.Role) map[string]any {
 		"menuCheckStrictly": r.MenuCheckStrictly,
 		"deptCheckStrictly": r.DeptCheckStrictly,
 		"status":            r.Status,
-		"createdBy":          r.CreatedBy,
-		"createdAt":        FormatTimeVal(r.CreatedAt),
-		"updatedBy":          r.UpdatedBy,
-		"updatedAt":        FormatTimeVal(r.UpdatedAt),
+		"createdBy":         r.CreatedBy,
+		"createdAt":         FormatTimeVal(r.CreatedAt),
+		"updatedBy":         r.UpdatedBy,
+		"updatedAt":         FormatTimeVal(r.UpdatedAt),
 		"remark":            r.Remark,
 	}
 }
@@ -316,10 +316,10 @@ func JobToMap(j *models.Job) map[string]any {
 		"misfirePolicy":  j.MisfirePolicy,
 		"concurrent":     j.Concurrent,
 		"status":         j.Status,
-		"createdBy":       j.CreatedBy,
-		"createdAt":     FormatTimeVal(j.CreatedAt),
-		"updatedBy":       j.UpdatedBy,
-		"updatedAt":     FormatTimeVal(j.UpdatedAt),
+		"createdBy":      j.CreatedBy,
+		"createdAt":      FormatTimeVal(j.CreatedAt),
+		"updatedBy":      j.UpdatedBy,
+		"updatedAt":      FormatTimeVal(j.UpdatedAt),
 		"remark":         j.Remark,
 	}
 }
@@ -365,10 +365,10 @@ func GenTableToMap(t *models.GenTable) map[string]any {
 		"genType":        t.GenType,
 		"genPath":        t.GenPath,
 		"options":        t.Options,
-		"createdBy":       t.CreatedBy,
-		"createdAt":     FormatTimeVal(t.CreatedAt),
-		"updatedBy":       t.UpdatedBy,
-		"updatedAt":     FormatTimeVal(t.UpdatedAt),
+		"createdBy":      t.CreatedBy,
+		"createdAt":      FormatTimeVal(t.CreatedAt),
+		"updatedBy":      t.UpdatedBy,
+		"updatedAt":      FormatTimeVal(t.UpdatedAt),
 		"remark":         t.Remark,
 	}
 }

@@ -13,7 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"thirteen-admin/app/models"
 	"thirteen-admin/internal/storage"
+
+	"gorm.io/gorm"
 )
 
 const captchaKeyPref = "captcha:"
@@ -31,6 +34,18 @@ func NewCaptchaService(cache storage.Cache, enabled bool) *CaptchaService {
 
 // Enabled 是否启用验证码。
 func (s *CaptchaService) Enabled() bool { return s.enabled }
+
+// CaptchaEnabledFromDB 读取 sys.account.captchaEnabled 配置，默认启用。
+func CaptchaEnabledFromDB(db *gorm.DB) bool {
+	if db == nil {
+		return true
+	}
+	var cfg models.Config
+	if err := db.Where("config_key = ?", "sys.account.captchaEnabled").First(&cfg).Error; err != nil {
+		return true
+	}
+	return !strings.EqualFold(strings.TrimSpace(cfg.ConfigValue), "false")
+}
 
 // Generate 生成验证码。
 func (s *CaptchaService) Generate(ctx context.Context) (id, b64s string, err error) {

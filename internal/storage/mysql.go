@@ -6,6 +6,8 @@ import (
 
 	"thirteen-admin/internal/config"
 
+	"time"
+
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -21,7 +23,7 @@ func InitMySQL(mysqlConfig config.MySQL) error {
 		charset = "utf8mb4"
 	}
 	dsn := fmt.Sprintf(
-		"%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local",
+		"%s:%s@tcp(%s:%d)/%s?charset=%s&parseTime=True&loc=Local&timeout=5s&readTimeout=30s&writeTimeout=30s",
 		mysqlConfig.User,
 		mysqlConfig.Password,
 		mysqlConfig.Host,
@@ -35,6 +37,12 @@ func InitMySQL(mysqlConfig config.MySQL) error {
 		return fmt.Errorf("connect mysql: %w", err)
 	}
 
+	if sqlDB, err := conn.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(50)
+		sqlDB.SetMaxIdleConns(10)
+		sqlDB.SetConnMaxLifetime(time.Hour)
+		sqlDB.SetConnMaxIdleTime(10 * time.Minute)
+	}
 	mysqlDB = conn
 	db = conn
 	dbDriver = "mysql"

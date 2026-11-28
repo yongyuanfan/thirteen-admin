@@ -102,7 +102,7 @@ func (e RoleHandler) Add(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.Add(e.bindRole(req), req.MenuIDs, services.ContextUserName(c)); err != nil {
+	if err := s.Add(e.bindRole(req), req.MenuIDs, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -122,7 +122,7 @@ func (e RoleHandler) Edit(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.Edit(e.bindRole(req), req.MenuIDs, services.ContextUserName(c)); err != nil {
+	if err := s.Edit(e.bindRole(req), req.MenuIDs, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -142,7 +142,7 @@ func (e RoleHandler) DataScope(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.DataScope(e.bindRole(req), req.DeptIDs, services.ContextUserName(c)); err != nil {
+	if err := s.DataScope(e.bindRole(req), req.DeptIDs, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -167,7 +167,7 @@ func (e RoleHandler) ChangeStatus(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.ChangeStatus(req.RoleID, req.Status, services.ContextUserName(c)); err != nil {
+	if err := s.ChangeStatus(req.RoleID, req.Status, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -187,7 +187,7 @@ func (e RoleHandler) Delete(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.Delete(ids); err != nil {
+	if err := s.Delete(ids, services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -244,7 +244,7 @@ func (e RoleHandler) CancelAuthUser(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.CancelAuthUser(req.UserID, req.RoleID); err != nil {
+	if err := s.CancelAuthUser(req.UserID, req.RoleID, services.ContextUserID(c)); err != nil {
 		e.InternalError(c, err)
 		return
 	}
@@ -265,7 +265,7 @@ func (e RoleHandler) CancelAuthUserAll(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.CancelAuthUserAll(uint(roleID), userIDs); err != nil {
+	if err := s.CancelAuthUserAll(uint(roleID), userIDs, services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -286,7 +286,7 @@ func (e RoleHandler) SelectAuthUserAll(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.SelectAuthUserAll(uint(roleID), userIDs); err != nil {
+	if err := s.SelectAuthUserAll(uint(roleID), userIDs, services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}

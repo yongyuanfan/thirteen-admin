@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -10,6 +11,8 @@ import (
 
 	"thirteen-admin/app/models"
 	"thirteen-admin/internal/base/service"
+	"thirteen-admin/internal/config"
+	"thirteen-admin/internal/storage"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -21,6 +24,15 @@ var (
 	ErrCaptchaInvalid     = errors.New("验证码错误")
 	ErrRegisterDisabled   = errors.New("当前系统没有开启注册功能")
 	ErrSessionRevoked     = errors.New("登录状态已过期")
+	ErrAccountLocked      = errors.New("账号已被锁定，请稍后再试或联系管理员解锁")
+)
+
+const (
+	loginFailKeyPref    = "login:fail:"
+	refreshUsedKeyPref  = "refresh:used:"
+	refreshReuseKeyPref = "refresh:reuse:"
+	loginMaxFailures    = 5
+	loginLockTTL        = 15 * time.Minute
 )
 
 // AuthService 鉴权业务。
@@ -29,15 +41,17 @@ type AuthService struct {
 	jwt     *JWTManager
 	captcha *CaptchaService
 	online  *OnlineService
+	cache   storage.Cache
 }
 
 // NewAuthService 创建鉴权服务。
-func NewAuthService(db *gorm.DB, jwt *JWTManager, captcha *CaptchaService, online *OnlineService) *AuthService {
+func NewAuthService(db *gorm.DB, jwt *JWTManager, captcha *CaptchaService, online *OnlineService, cache storage.Cache) *AuthService {
 	return &AuthService{
 		Service: service.New(db),
 		jwt:     jwt,
 		captcha: captcha,
 		online:  online,
+		cache:   cache,
 	}
 }
 
@@ -53,26 +67,39 @@ func (s *AuthService) CaptchaImage(ctx context.Context) (uuid, img string, enabl
 
 // Login 用户名密码登录。
 func (s *AuthService) Login(ctx context.Context, username, password, code, uuid, ip, ua string) (*TokenPair, error) {
+	username = strings.TrimSpace(username)
 	if !s.captcha.Verify(ctx, uuid, code) {
 		s.recordLogin(username, ip, "1", "验证码错误")
 		return nil, ErrCaptchaInvalid
+	}
+	locked, err := s.isLoginLocked(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+	if locked {
+		s.recordLogin(username, ip, "1", "账号已锁定")
+		return nil, ErrAccountLocked
 	}
 	user, err := s.findByUserName(username)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			s.recordLogin(username, ip, "1", "用户不存在")
+			s.recordLoginFailure(ctx, username)
 			return nil, ErrInvalidCredentials
 		}
 		return nil, err
 	}
 	if user.Status == "1" || user.DelFlag == "2" {
 		s.recordLogin(username, ip, "1", "用户已停用")
+		s.recordLoginFailure(ctx, username)
 		return nil, ErrUserDisabled
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password)); err != nil {
 		s.recordLogin(username, ip, "1", "密码错误")
+		s.recordLoginFailure(ctx, username)
 		return nil, ErrInvalidCredentials
 	}
+	s.clearLoginFailures(ctx, username)
 	pair, err := s.jwt.IssuePair(user.ID, user.UserName, "", time.Time{})
 	if err != nil {
 		return nil, err
@@ -113,6 +140,38 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken, ip, ua string) 
 			return nil, ErrSessionRevoked
 		}
 	}
+
+	if s.cache != nil && claims.ID != "" {
+		reuseKey := refreshReuseKeyPref + claims.ID
+		if raw, err := s.cache.Get(ctx, reuseKey); err == nil {
+			// 并发刷新/网络重试在短时间内复用旧 refresh token 时，返回同一组新 token。
+			var pair TokenPair
+			if json.Unmarshal([]byte(raw), &pair) == nil && pair.AccessToken != "" {
+				return &pair, nil
+			}
+		}
+		usedKey := refreshUsedKeyPref + claims.ID
+		used, err := s.cache.Exists(ctx, usedKey)
+		if err != nil {
+			return nil, err
+		}
+		if used {
+			// refresh token 被重复使用，视为泄露并立即吊销整个会话。
+			if s.online != nil {
+				_ = s.online.Remove(ctx, claims.Sid)
+			}
+			return nil, ErrSessionRevoked
+		}
+		ttl := s.jwt.RefreshTTL()
+		if claims.ExpiresAt != nil {
+			if remaining := time.Until(claims.ExpiresAt.Time); remaining > 0 {
+				ttl = remaining
+			}
+		}
+		if err := s.cache.Set(ctx, usedKey, "1", ttl); err != nil {
+			return nil, err
+		}
+	}
 	userID, err := strconv.ParseUint(claims.UserID, 10, 64)
 	if err != nil {
 		return nil, ErrInvalidToken
@@ -125,6 +184,9 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken, ip, ua string) 
 		return nil, err
 	}
 	if user.Status == "1" || user.DelFlag == "2" {
+		if s.online != nil {
+			_ = s.online.Remove(ctx, claims.Sid)
+		}
 		return nil, ErrUserDisabled
 	}
 
@@ -140,6 +202,11 @@ func (s *AuthService) Refresh(ctx context.Context, refreshToken, ip, ua string) 
 	pair, err := s.jwt.IssuePair(user.ID, user.UserName, claims.Sid, refreshExp)
 	if err != nil {
 		return nil, err
+	}
+	if s.cache != nil && claims.ID != "" {
+		if encoded, err := json.Marshal(pair); err == nil {
+			_ = s.cache.Set(ctx, refreshReuseKeyPref+claims.ID, string(encoded), time.Minute)
+		}
 	}
 	if s.online != nil {
 		loginTime := time.Now().UnixMilli()
@@ -162,6 +229,12 @@ func (s *AuthService) Register(ctx context.Context, username, password, code, uu
 	if !s.isRegisterEnabled() {
 		return ErrRegisterDisabled
 	}
+	if err := ValidateUsername(username); err != nil {
+		return err
+	}
+	if err := ValidatePassword(password); err != nil {
+		return err
+	}
 	if !s.captcha.Verify(ctx, uuid, code) {
 		return ErrCaptchaInvalid
 	}
@@ -176,12 +249,14 @@ func (s *AuthService) Register(ctx context.Context, username, password, code, uu
 	if err != nil {
 		return err
 	}
+	now := time.Now()
 	user := &models.User{
-		UserName: username,
-		NickName: username,
-		Password: string(hash),
-		Status:   "0",
-		DelFlag:  "0",
+		UserName:      username,
+		NickName:      username,
+		Password:      string(hash),
+		Status:        "0",
+		DelFlag:       "0",
+		PwdUpdateDate: &now,
 	}
 	return s.DB.Create(user).Error
 }
@@ -235,7 +310,9 @@ func (s *AuthService) GetInfo(userID uint) (user map[string]any, roles, perms []
 		return nil, nil, nil, false, false, err
 	}
 	user = UserToMap(&u)
-	return user, roles, perms, false, false, nil
+	isDefaultModifyPwd = u.PwdUpdateDate == nil || u.PwdUpdateDate.IsZero()
+	isPasswordExpired = !isDefaultModifyPwd && PasswordExpired(s.DB, u.PwdUpdateDate)
+	return user, roles, perms, isDefaultModifyPwd, isPasswordExpired, nil
 }
 
 // GetRouters 动态路由。
@@ -246,11 +323,18 @@ func (s *AuthService) GetRouters(userID uint) ([]map[string]any, error) {
 	}
 	var menus []models.Menu
 	q := s.DB.Model(&models.Menu{}).Where("status = ? AND menu_type IN ?", "0", []string{"M", "C"}).Order("parent_id asc, order_num asc")
+	if !config.GetApplication().Features.CodeGenEnabled {
+		q = q.Where("path <> ? AND (component IS NULL OR component <> ?)", "gen", "tool/gen/index")
+	}
+	if !config.GetApplication().Features.SwaggerEnabled {
+		q = q.Where("path <> ? AND (component IS NULL OR component <> ?)", "swagger", "tool/swagger/index")
+	}
 	if !isAdminRole(roles) {
 		var menuIDs []uint
 		err = s.DB.Table("sys_role_menu rm").
 			Joins("JOIN sys_user_role ur ON ur.role_id = rm.role_id").
-			Where("ur.user_id = ?", userID).
+			Joins("JOIN sys_role r ON r.id = rm.role_id").
+			Where("ur.user_id = ? AND r.status = ? AND r.del_flag = ?", userID, "0", "0").
 			Pluck("rm.menu_id", &menuIDs).Error
 		if err != nil {
 			return nil, err
@@ -267,40 +351,14 @@ func (s *AuthService) GetRouters(userID uint) ([]map[string]any, error) {
 }
 
 // RoleKeys 用户角色权限字符。
+// RoleKeys 用户角色权限字符。
 func (s *AuthService) RoleKeys(userID uint) ([]string, error) {
-	var keys []string
-	err := s.DB.Table("sys_role r").
-		Joins("JOIN sys_user_role ur ON ur.role_id = r.id").
-		Where("ur.user_id = ? AND r.status = ? AND r.del_flag = ?", userID, "0", "0").
-		Pluck("r.role_key", &keys).Error
-	if err != nil {
-		return nil, err
-	}
-	if keys == nil {
-		keys = []string{}
-	}
-	return keys, nil
+	return RoleKeysFor(s.DB, userID)
 }
 
 // Permissions 权限标识。
 func (s *AuthService) Permissions(userID uint, roles []string) ([]string, error) {
-	if isAdminRole(roles) {
-		return []string{"*:*:*"}, nil
-	}
-	var perms []string
-	err := s.DB.Table("sys_menu m").
-		Joins("JOIN sys_role_menu rm ON rm.menu_id = m.id").
-		Joins("JOIN sys_user_role ur ON ur.role_id = rm.role_id").
-		Where("ur.user_id = ? AND m.status = ? AND m.perms <> '' AND m.perms IS NOT NULL", userID, "0").
-		Distinct().
-		Pluck("m.perms", &perms).Error
-	if err != nil {
-		return nil, err
-	}
-	if perms == nil {
-		perms = []string{}
-	}
-	return perms, nil
+	return PermissionsFor(s.DB, userID, roles)
 }
 
 func (s *AuthService) findByUserName(username string) (*models.User, error) {
@@ -315,6 +373,44 @@ func (s *AuthService) isRegisterEnabled() bool {
 		return false
 	}
 	return strings.EqualFold(cfg.ConfigValue, "true")
+}
+
+func (s *AuthService) isLoginLocked(ctx context.Context, username string) (bool, error) {
+	if s.cache == nil || username == "" {
+		return false, nil
+	}
+	ok, err := s.cache.Exists(ctx, loginLockKey(username))
+	if err != nil {
+		return false, err
+	}
+	return ok, nil
+}
+
+func (s *AuthService) recordLoginFailure(ctx context.Context, username string) {
+	if s.cache == nil || username == "" {
+		return
+	}
+	key := loginFailKeyPref + username
+	count := 0
+	if raw, err := s.cache.Get(ctx, key); err == nil {
+		if n, convErr := strconv.Atoi(raw); convErr == nil {
+			count = n
+		}
+	}
+	count++
+	if count >= loginMaxFailures {
+		_ = s.cache.Set(ctx, loginLockKey(username), "1", loginLockTTL)
+		_ = s.cache.Del(ctx, key)
+		return
+	}
+	_ = s.cache.Set(ctx, key, strconv.Itoa(count), loginLockTTL)
+}
+
+func (s *AuthService) clearLoginFailures(ctx context.Context, username string) {
+	if s.cache == nil || username == "" {
+		return
+	}
+	_ = s.cache.Del(ctx, loginFailKeyPref+username, loginLockKey(username))
 }
 
 func (s *AuthService) recordLogin(username, ip, status, msg string) {

@@ -49,7 +49,7 @@ func (s *LogininforService) List(ctx *gin.Context) (int64, []map[string]any, err
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "login_time desc")
+	q = ApplyOrder(q, ctx, "login_time desc", "id", "login_time", "status", "user_name")
 	var logs []models.Logininfor
 	if err := ApplyPage(q, page).Find(&logs).Error; err != nil {
 		return 0, nil, err
@@ -77,7 +77,7 @@ func (s *LogininforService) Unlock(ctx context.Context, userName string) error {
 	if s.cache == nil {
 		return nil
 	}
-	return s.cache.Del(ctx, loginLockKey(userName))
+	return s.cache.Del(ctx, loginLockKey(userName), loginFailKeyPref+userName)
 }
 
 // Clean 清空登录日志。
@@ -87,6 +87,7 @@ func (s *LogininforService) Clean() error {
 
 // Export 导出登录日志 CSV 行。
 func (s *LogininforService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err

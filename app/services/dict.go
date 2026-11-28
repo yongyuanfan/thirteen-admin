@@ -1,14 +1,20 @@
 package services
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"time"
 
 	"thirteen-admin/app/models"
 	"thirteen-admin/internal/base/service"
+	"thirteen-admin/internal/storage"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
+
+const dictDataKeyPrefix = "dict:data:"
 
 // DictService 字典业务。
 type DictService struct {
@@ -40,7 +46,7 @@ func (s *DictService) TypeList(ctx *gin.Context) (int64, []map[string]any, error
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "id asc")
+	q = ApplyOrder(q, ctx, "id asc", "id", "dict_name", "dict_type", "status", "created_at")
 	var items []models.DictType
 	if err := ApplyPage(q, page).Find(&items).Error; err != nil {
 		return 0, nil, err
@@ -71,13 +77,16 @@ func (s *DictService) TypeAdd(item *models.DictType, operator string) error {
 		return errors.New("字典类型已存在")
 	}
 	item.CreatedBy = operator
-	return s.DB.Create(item).Error
+	if err := s.DB.Create(item).Error; err != nil {
+		return err
+	}
+	return clearDictCache()
 }
 
 // TypeEdit 修改字典类型。
 func (s *DictService) TypeEdit(item *models.DictType, operator string) error {
 	item.UpdatedBy = operator
-	return s.DB.Transaction(func(tx *gorm.DB) error {
+	if err := s.DB.Transaction(func(tx *gorm.DB) error {
 		var old models.DictType
 		if err := tx.First(&old, item.ID).Error; err != nil {
 			return err
@@ -92,11 +101,16 @@ func (s *DictService) TypeEdit(item *models.DictType, operator string) error {
 			return err
 		}
 		if old.DictType != item.DictType {
-			return tx.Model(&models.DictData{}).Where("dict_type = ?", old.DictType).
-				Update("dict_type", item.DictType).Error
+			if err := tx.Model(&models.DictData{}).Where("dict_type = ?", old.DictType).
+				Update("dict_type", item.DictType).Error; err != nil {
+				return err
+			}
 		}
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	return clearDictCache()
 }
 
 // TypeDelete 删除字典类型。
@@ -104,7 +118,7 @@ func (s *DictService) TypeDelete(ids []uint) error {
 	if len(ids) == 0 {
 		return errors.New("请选择要删除的数据")
 	}
-	return s.DB.Transaction(func(tx *gorm.DB) error {
+	if err := s.DB.Transaction(func(tx *gorm.DB) error {
 		var types []models.DictType
 		if err := tx.Where("id IN ?", ids).Find(&types).Error; err != nil {
 			return err
@@ -115,7 +129,10 @@ func (s *DictService) TypeDelete(ids []uint) error {
 			}
 		}
 		return tx.Where("id IN ?", ids).Delete(&models.DictType{}).Error
-	})
+	}); err != nil {
+		return err
+	}
+	return clearDictCache()
 }
 
 // TypeOptionSelect 字典类型下拉。
@@ -133,6 +150,7 @@ func (s *DictService) TypeOptionSelect() ([]map[string]any, error) {
 
 // TypeExport 导出字典类型。
 func (s *DictService) TypeExport(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.TypeList(ctx)
 	if err != nil {
 		return nil, err
@@ -169,7 +187,7 @@ func (s *DictService) DataList(ctx *gin.Context) (int64, []map[string]any, error
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "dict_sort asc")
+	q = ApplyOrder(q, ctx, "dict_sort asc", "id", "dict_sort", "dict_label", "status", "created_at")
 	var items []models.DictData
 	if err := ApplyPage(q, page).Find(&items).Error; err != nil {
 		return 0, nil, err
@@ -190,8 +208,18 @@ func (s *DictService) DataGet(id uint) (map[string]any, error) {
 	return DictDataToMap(&item), nil
 }
 
-// DataByType 按类型获取字典数据。
+// DataByType 按类型获取字典数据，优先读缓存。
 func (s *DictService) DataByType(dictType string) ([]map[string]any, error) {
+	cache := storage.GetCache()
+	key := dictDataKeyPrefix + dictType
+	if cache != nil {
+		if raw, err := cache.Get(context.Background(), key); err == nil {
+			var cached []map[string]any
+			if json.Unmarshal([]byte(raw), &cached) == nil {
+				return cached, nil
+			}
+		}
+	}
 	var items []models.DictData
 	if err := s.DB.Where("dict_type = ? AND status = ?", dictType, "0").
 		Order("dict_sort asc").Find(&items).Error; err != nil {
@@ -201,19 +229,55 @@ func (s *DictService) DataByType(dictType string) ([]map[string]any, error) {
 	for i := range items {
 		rows = append(rows, DictDataToMap(&items[i]))
 	}
+	if cache != nil {
+		if encoded, err := json.Marshal(rows); err == nil {
+			_ = cache.Set(context.Background(), key, string(encoded), 5*time.Minute)
+		}
+	}
 	return rows, nil
+}
+
+// RefreshCache 清空字典数据缓存。
+func (s *DictService) RefreshCache() error {
+	return clearDictCache()
+}
+
+func clearDictCache() error {
+	cache := storage.GetCache()
+	if cache == nil {
+		return nil
+	}
+	var cursor uint64
+	for {
+		keys, next, err := cache.Scan(context.Background(), cursor, dictDataKeyPrefix+"*", 100)
+		if err != nil {
+			return err
+		}
+		if len(keys) > 0 {
+			if err := cache.Del(context.Background(), keys...); err != nil {
+				return err
+			}
+		}
+		cursor = next
+		if cursor == 0 {
+			return nil
+		}
+	}
 }
 
 // DataAdd 新增字典数据。
 func (s *DictService) DataAdd(item *models.DictData, operator string) error {
 	item.CreatedBy = operator
-	return s.DB.Create(item).Error
+	if err := s.DB.Create(item).Error; err != nil {
+		return err
+	}
+	return clearDictCache()
 }
 
 // DataEdit 修改字典数据。
 func (s *DictService) DataEdit(item *models.DictData, operator string) error {
 	item.UpdatedBy = operator
-	return s.DB.Model(item).Updates(map[string]any{
+	if err := s.DB.Model(item).Updates(map[string]any{
 		"dict_sort":  item.DictSort,
 		"dict_label": item.DictLabel,
 		"dict_value": item.DictValue,
@@ -224,7 +288,10 @@ func (s *DictService) DataEdit(item *models.DictData, operator string) error {
 		"status":     item.Status,
 		"remark":     item.Remark,
 		"updated_by": item.UpdatedBy,
-	}).Error
+	}).Error; err != nil {
+		return err
+	}
+	return clearDictCache()
 }
 
 // DataDelete 删除字典数据。
@@ -232,11 +299,15 @@ func (s *DictService) DataDelete(ids []uint) error {
 	if len(ids) == 0 {
 		return errors.New("请选择要删除的数据")
 	}
-	return s.DB.Where("id IN ?", ids).Delete(&models.DictData{}).Error
+	if err := s.DB.Where("id IN ?", ids).Delete(&models.DictData{}).Error; err != nil {
+		return err
+	}
+	return clearDictCache()
 }
 
 // DataExport 导出字典数据。
 func (s *DictService) DataExport(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.DataList(ctx)
 	if err != nil {
 		return nil, err

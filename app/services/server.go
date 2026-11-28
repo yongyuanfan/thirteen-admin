@@ -75,10 +75,10 @@ type ServerSysFile struct {
 
 // ServerInfo 服务监控聚合数据。
 type ServerInfo struct {
-	CPU      ServerCPU      `json:"cpu"`
-	Mem      ServerMem      `json:"mem"`
-	Go       ServerGo       `json:"go"`
-	Sys      ServerSys      `json:"sys"`
+	CPU      ServerCPU       `json:"cpu"`
+	Mem      ServerMem       `json:"mem"`
+	Go       ServerGo        `json:"go"`
+	Sys      ServerSys       `json:"sys"`
 	SysFiles []ServerSysFile `json:"sysFiles"`
 }
 
@@ -107,18 +107,14 @@ func (s *ServerService) Info() ServerInfo {
 	wd, _ := os.Getwd()
 	goroutines := runtime.NumGoroutine()
 	cpuNum := runtime.NumCPU()
-	cpuUsed := float64(goroutines) / float64(cpuNum*100) * 100
-	if cpuUsed > 100 {
-		cpuUsed = 100
-	}
-	cpuFree := 100 - cpuUsed
+	cpuUsed, cpuSys, cpuFree := sampleHostCPU()
 
 	return ServerInfo{
 		CPU: ServerCPU{
 			CPUNum: cpuNum,
-			Used:   round2(cpuUsed),
-			Sys:    round2(cpuUsed * 0.3),
-			Free:   round2(cpuFree),
+			Used:   cpuUsed,
+			Sys:    cpuSys,
+			Free:   cpuFree,
 		},
 		Mem: ServerMem{
 			Total: round2(memTotalGB),

@@ -7,6 +7,7 @@ import (
 
 	"thirteen-admin/app/models"
 	"thirteen-admin/internal/base/service"
+	"thirteen-admin/internal/utils/htmlx"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -39,7 +40,7 @@ func (s *NoticeService) List(ctx *gin.Context) (int64, []map[string]any, error) 
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "id desc")
+	q = ApplyOrder(q, ctx, "id desc", "id", "notice_title", "notice_type", "status", "created_at")
 	var notices []models.Notice
 	if err := ApplyPage(q, page).Find(&notices).Error; err != nil {
 		return 0, nil, err
@@ -51,7 +52,7 @@ func (s *NoticeService) List(ctx *gin.Context) (int64, []map[string]any, error) 
 	return total, rows, nil
 }
 
-// Get 获取公告详情。
+// Get 获取公告详情（管理端，可读取草稿/关闭状态）。
 func (s *NoticeService) Get(id uint) (map[string]any, error) {
 	var notice models.Notice
 	if err := s.DB.First(&notice, id).Error; err != nil {
@@ -60,14 +61,25 @@ func (s *NoticeService) Get(id uint) (map[string]any, error) {
 	return NoticeToMap(&notice), nil
 }
 
+// GetPublished 获取已发布公告，普通用户只能读取 status=0 的内容。
+func (s *NoticeService) GetPublished(id uint) (map[string]any, error) {
+	var notice models.Notice
+	if err := s.DB.Where("id = ? AND status = ?", id, "0").First(&notice).Error; err != nil {
+		return nil, err
+	}
+	return NoticeToMap(&notice), nil
+}
+
 // Add 新增公告。
 func (s *NoticeService) Add(notice *models.Notice, operator string) error {
+	notice.NoticeContent = []byte(htmlx.Sanitize(string(notice.NoticeContent)))
 	notice.CreatedBy = operator
 	return s.DB.Create(notice).Error
 }
 
 // Edit 修改公告。
 func (s *NoticeService) Edit(notice *models.Notice, operator string) error {
+	notice.NoticeContent = []byte(htmlx.Sanitize(string(notice.NoticeContent)))
 	notice.UpdatedBy = operator
 	return s.DB.Model(notice).Updates(map[string]any{
 		"notice_title":   notice.NoticeTitle,

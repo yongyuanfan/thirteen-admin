@@ -29,19 +29,28 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/thirteen-admin-server ./main.go
 
-# 应用程序执行镜像构建
-FROM yongyuanfan/golang-app:1.25.11.beta1 AS runtime
+# 运行时使用官方 Alpine，非 root、可审计、带健康检查
+FROM alpine:${ALPINE_VERSION} AS runtime
+
+RUN apk add --no-cache ca-certificates tzdata \
+    && addgroup -S app \
+    && adduser -S -G app -u 10001 app \
+    && mkdir -p /app/runtime/logs /app/runtime/cache /app/profile \
+    && chown -R app:app /app
 
 WORKDIR /app
 
-COPY --from=builder --chmod=0755 /out/thirteen-admin-server /app/thirteen-admin-server
+COPY --from=builder --chown=app:app --chmod=0755 /out/thirteen-admin-server /app/thirteen-admin-server
+COPY --chown=app:app ./.env.example /app/.env.example
+COPY --chown=app:app ./config/settings.container.yml /app/config/settings.yml
+COPY --chown=app:app ./public/ /app/public/
+COPY --chown=app:app ./docs/ /app/docs/
 
-COPY ./.env.example /app/.env.example
-COPY ./config/settings.container.yml /app/config/settings.yml
-COPY ./public/ /app/public/
-
-ENV APP_BIN=/app/thirteen-admin-server
+USER app
 
 EXPOSE 8080
 
-CMD ["server", "-c", "/app/config/settings.yml"]
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+    CMD ["/app/thirteen-admin-server", "healthcheck"]
+
+CMD ["/app/thirteen-admin-server", "server", "-c", "/app/config/settings.yml"]

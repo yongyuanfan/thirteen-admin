@@ -17,6 +17,7 @@ application:
     file_path: runtime/logs/thirteen-admin.log
   database:
     driver: mysql
+    auto_migrate: true
     mysql:
       host: localhost
       port: 3306
@@ -39,3 +40,6 @@ application:
       port: 6379
       password: 123456
       db: 0
+  features:
+    code_gen_enabled: true
+    swagger_enabled: false

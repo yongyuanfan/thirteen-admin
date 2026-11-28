@@ -15,24 +15,24 @@ func registerDictRouter(g *gin.RouterGroup) {
 	h := hsystem.DictHandler{}
 	typ := g.Group("/system/dict/type")
 	{
-		typ.GET("/list", h.TypeList)
-		typ.GET("/optionselect", h.TypeOptionSelect)
-		typ.DELETE("/refreshCache", h.TypeRefreshCache)
-		typ.GET("/:dictId", h.TypeGet)
-		typ.POST("", h.TypeAdd)
-		typ.POST("/export", h.TypeExport)
-		typ.PUT("", h.TypeEdit)
-		typ.DELETE("/:dictId", h.TypeDelete)
+		typ.GET("/list", router.Perm("system:dict:list"), h.TypeList)
+		typ.GET("/optionselect", router.Perm("system:dict:list"), h.TypeOptionSelect)
+		typ.DELETE("/refreshCache", router.Perm("system:dict:edit"), h.TypeRefreshCache)
+		typ.GET("/:dictId", router.Perm("system:dict:query"), h.TypeGet)
+		typ.POST("", router.Perm("system:dict:add"), h.TypeAdd)
+		typ.POST("/export", router.Perm("system:dict:export"), h.TypeExport)
+		typ.PUT("", router.Perm("system:dict:edit"), h.TypeEdit)
+		typ.DELETE("/:dictId", router.Perm("system:dict:remove"), h.TypeDelete)
 	}
 
 	data := g.Group("/system/dict/data")
 	{
-		data.GET("/list", h.DataList)
+		data.GET("/list", router.Perm("system:dict:list"), h.DataList)
 		data.GET("/type/:dictType", h.DataByType)
-		data.GET("/:dictCode", h.DataGet)
-		data.POST("", h.DataAdd)
-		data.POST("/export", h.DataExport)
-		data.PUT("", h.DataEdit)
-		data.DELETE("/:dictCode", h.DataDelete)
+		data.GET("/:dictCode", router.Perm("system:dict:query"), h.DataGet)
+		data.POST("", router.Perm("system:dict:add"), h.DataAdd)
+		data.POST("/export", router.Perm("system:dict:export"), h.DataExport)
+		data.PUT("", router.Perm("system:dict:edit"), h.DataEdit)
+		data.DELETE("/:dictCode", router.Perm("system:dict:remove"), h.DataDelete)
 	}
 }

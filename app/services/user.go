@@ -4,6 +4,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"io"
 	"mime/multipart"
 	"strconv"
 	"strings"
@@ -64,11 +65,24 @@ func (s *UserService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 		}
 	}
 	q = ApplyTimeRange(q, ctx, "created_at")
+	scope, err := ResolveDataScope(s.DB, ContextUserID(ctx))
+	if err != nil {
+		return 0, nil, err
+	}
+	if !scope.All {
+		if scope.SelfOnly {
+			q = q.Where("id = ?", ContextUserID(ctx))
+		} else if len(scope.DeptIDs) == 0 {
+			q = q.Where("1 = 0")
+		} else {
+			q = q.Where("dept_id IN ?", scope.DeptIDs)
+		}
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "id asc")
+	q = ApplyOrder(q, ctx, "id asc", "id", "user_name", "nick_name", "status", "created_at", "login_date")
 	var users []models.User
 	if err := ApplyPage(q, page).Find(&users).Error; err != nil {
 		return 0, nil, err
@@ -85,7 +99,7 @@ func (s *UserService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 }
 
 // FormData 用户表单数据。
-func (s *UserService) FormData(userID uint) (user map[string]any, posts, roles []map[string]any, postIDs, roleIDs []uint, err error) {
+func (s *UserService) FormData(userID, actorID uint) (user map[string]any, posts, roles []map[string]any, postIDs, roleIDs []uint, err error) {
 	posts, err = s.post.ListAll()
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
@@ -96,6 +110,9 @@ func (s *UserService) FormData(userID uint) (user map[string]any, posts, roles [
 	}
 	if userID == 0 {
 		return nil, posts, roles, []uint{}, []uint{}, nil
+	}
+	if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+		return nil, nil, nil, nil, nil, err
 	}
 	var u models.User
 	if err = s.DB.Where("id = ? AND del_flag = ?", userID, "0").First(&u).Error; err != nil {
@@ -119,8 +136,23 @@ func (s *UserService) Get(id uint) (map[string]any, error) {
 	return s.userDetailMap(&u, true)
 }
 
+// UserName 返回用户登录名（包含软删除记录，用于会话清理）。
+func (s *UserService) UserName(id uint) (string, error) {
+	var row struct{ UserName string }
+	if err := s.DB.Table("sys_user").Select("user_name").Where("id = ?", id).Take(&row).Error; err != nil {
+		return "", err
+	}
+	return row.UserName, nil
+}
+
 // Add 新增用户。
-func (s *UserService) Add(u *models.User, roleIDs, postIDs []uint, operator string) error {
+func (s *UserService) Add(u *models.User, roleIDs, postIDs []uint, operator string, actorID uint) error {
+	if err := EnsureRolesAssignable(s.DB, actorID, roleIDs); err != nil {
+		return err
+	}
+	if err := EnsureDeptInDataScope(s.DB, actorID, u.DeptID); err != nil {
+		return err
+	}
 	var count int64
 	if err := s.DB.Model(&models.User{}).Where("user_name = ? AND del_flag = ?", u.UserName, "0").Count(&count).Error; err != nil {
 		return err
@@ -128,9 +160,14 @@ func (s *UserService) Add(u *models.User, roleIDs, postIDs []uint, operator stri
 	if count > 0 {
 		return errors.New("新增用户'" + u.UserName + "'失败，登录账号已存在")
 	}
-	if u.Password == "" {
-		pwd, _ := s.defaultPassword()
-		u.Password = pwd
+	if err := ValidateUsername(u.UserName); err != nil {
+		return err
+	}
+	if strings.TrimSpace(u.Password) == "" {
+		return errors.New("请设置初始密码")
+	}
+	if err := ValidatePassword(u.Password); err != nil {
+		return err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(u.Password), bcrypt.DefaultCost)
 	if err != nil {
@@ -139,8 +176,8 @@ func (s *UserService) Add(u *models.User, roleIDs, postIDs []uint, operator stri
 	u.Password = string(hash)
 	u.DelFlag = "0"
 	u.CreatedBy = operator
-	now := time.Now()
-	u.PwdUpdateDate = &now
+	// 管理员创建的账号首次登录必须修改密码。
+	u.PwdUpdateDate = nil
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(u).Error; err != nil {
 			return err
@@ -150,7 +187,19 @@ func (s *UserService) Add(u *models.User, roleIDs, postIDs []uint, operator stri
 }
 
 // Edit 修改用户。
-func (s *UserService) Edit(u *models.User, roleIDs, postIDs []uint, operator string) error {
+func (s *UserService) Edit(u *models.User, roleIDs, postIDs []uint, operator string, actorID uint) error {
+	if err := EnsureUserTargetAllowed(s.DB, actorID, u.ID); err != nil {
+		return err
+	}
+	if err := EnsureUserInDataScope(s.DB, actorID, u.ID); err != nil {
+		return err
+	}
+	if err := EnsureRolesAssignable(s.DB, actorID, roleIDs); err != nil {
+		return err
+	}
+	if err := EnsureDeptInDataScope(s.DB, actorID, u.DeptID); err != nil {
+		return err
+	}
 	u.UpdatedBy = operator
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		updates := map[string]any{
@@ -163,6 +212,14 @@ func (s *UserService) Edit(u *models.User, roleIDs, postIDs []uint, operator str
 			"remark":      u.Remark,
 			"updated_by":  u.UpdatedBy,
 		}
+		if u.ID == 1 {
+			// 超级管理员账号保留启用状态，且不允许通过资料编辑接口改写其角色关系。
+			updates["status"] = "0"
+			if err := tx.Model(&models.User{}).Where("id = ?", u.ID).Updates(updates).Error; err != nil {
+				return err
+			}
+			return nil
+		}
 		if err := tx.Model(&models.User{}).Where("id = ?", u.ID).Updates(updates).Error; err != nil {
 			return err
 		}
@@ -171,18 +228,43 @@ func (s *UserService) Edit(u *models.User, roleIDs, postIDs []uint, operator str
 }
 
 // Delete 删除用户。
-func (s *UserService) Delete(ids []uint) error {
+func (s *UserService) Delete(ids []uint, actorID uint) error {
 	if len(ids) == 0 {
 		return errors.New("请选择要删除的数据")
 	}
 	for _, id := range ids {
-		if id == 1 {
-			return errors.New("不允许操作超级管理员用户")
+		if id == actorID {
+			return errors.New("不能删除当前登录用户")
+		}
+		if err := EnsureUserTargetAllowed(s.DB, actorID, id); err != nil {
+			return err
+		}
+		if err := EnsureUserInDataScope(s.DB, actorID, id); err != nil {
+			return err
 		}
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&models.User{}).Where("id IN ?", ids).Update("del_flag", "2").Error; err != nil {
+		var users []models.User
+		if err := tx.Where("id IN ? AND del_flag = ?", ids, "0").Find(&users).Error; err != nil {
 			return err
+		}
+		for i := range users {
+			// 软删除时重命名账号，释放唯一索引，允许后续重新创建同名账号。
+			suffix := fmt.Sprintf("_del_%d", users[i].ID)
+			prefixLen := 30 - len(suffix)
+			if prefixLen < 1 {
+				prefixLen = 1
+			}
+			name := users[i].UserName
+			if runes := []rune(name); len(runes) > prefixLen {
+				name = string(runes[:prefixLen])
+			}
+			if err := tx.Model(&models.User{}).Where("id = ?", users[i].ID).Updates(map[string]any{
+				"del_flag":  "2",
+				"user_name": name + suffix,
+			}).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Where("user_id IN ?", ids).Delete(&models.UserRole{}).Error; err != nil {
 			return err
@@ -192,26 +274,41 @@ func (s *UserService) Delete(ids []uint) error {
 }
 
 // ResetPwd 重置密码。
-func (s *UserService) ResetPwd(userID uint, password, operator string) error {
-	if userID == 1 {
-		return errors.New("不允许操作超级管理员用户")
+func (s *UserService) ResetPwd(userID uint, password, operator string, actorID uint) error {
+	if err := EnsureUserTargetAllowed(s.DB, actorID, userID); err != nil {
+		return err
+	}
+	if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+		return err
+	}
+	if err := ValidatePassword(password); err != nil {
+		return err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
+	// 管理员重置密码后强制用户首次登录修改。
 	return s.DB.Model(&models.User{}).Where("id = ?", userID).Updates(map[string]any{
 		"password":        string(hash),
-		"pwd_update_date": now,
+		"pwd_update_date": nil,
 		"updated_by":      operator,
 	}).Error
 }
 
 // ChangeStatus 修改状态。
-func (s *UserService) ChangeStatus(userID uint, status, operator string) error {
-	if userID == 1 {
-		return errors.New("不允许操作超级管理员用户")
+func (s *UserService) ChangeStatus(userID uint, status, operator string, actorID uint) error {
+	if err := EnsureUserTargetAllowed(s.DB, actorID, userID); err != nil {
+		return err
+	}
+	if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+		return err
+	}
+	if userID == 1 && status != "0" {
+		return errors.New("不允许停用超级管理员")
+	}
+	if status != "0" && status != "1" {
+		return errors.New("用户状态不合法")
 	}
 	return s.DB.Model(&models.User{}).Where("id = ?", userID).Updates(map[string]any{
 		"status":     status,
@@ -248,6 +345,12 @@ func (s *UserService) UpdateProfile(userID uint, nickName, email, phonenumber, s
 
 // UpdatePwd 修改密码。
 func (s *UserService) UpdatePwd(userID uint, oldPwd, newPwd string) error {
+	if err := ValidatePassword(newPwd); err != nil {
+		return err
+	}
+	if oldPwd == newPwd {
+		return errors.New("新密码不能与旧密码相同")
+	}
 	var u models.User
 	if err := s.DB.First(&u, userID).Error; err != nil {
 		return err
@@ -272,7 +375,10 @@ func (s *UserService) UpdateAvatar(userID uint, url string) error {
 }
 
 // AuthRole 查询用户可分配角色。
-func (s *UserService) AuthRole(userID uint) (map[string]any, []map[string]any, error) {
+func (s *UserService) AuthRole(userID uint, actorID uint) (map[string]any, []map[string]any, error) {
+	if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+		return nil, nil, err
+	}
 	var u models.User
 	if err := s.DB.Where("id = ? AND del_flag = ?", userID, "0").First(&u).Error; err != nil {
 		return nil, nil, err
@@ -305,9 +411,15 @@ func (s *UserService) AuthRole(userID uint) (map[string]any, []map[string]any, e
 }
 
 // SaveAuthRole 保存用户角色。
-func (s *UserService) SaveAuthRole(userID uint, roleIDs []uint) error {
-	if userID == 1 {
-		return errors.New("不允许操作超级管理员用户")
+func (s *UserService) SaveAuthRole(userID uint, roleIDs []uint, actorID uint) error {
+	if err := EnsureUserTargetAllowed(s.DB, actorID, userID); err != nil {
+		return err
+	}
+	if err := EnsureUserInDataScope(s.DB, actorID, userID); err != nil {
+		return err
+	}
+	if err := EnsureRolesAssignable(s.DB, actorID, roleIDs); err != nil {
+		return err
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", userID).Delete(&models.UserRole{}).Error; err != nil {
@@ -329,6 +441,7 @@ func (s *UserService) DeptTree() ([]map[string]any, error) {
 
 // Export 导出用户。
 func (s *UserService) Export(ctx *gin.Context) ([][]string, error) {
+	ctx.Set("exportAll", true)
 	_, rows, err := s.List(ctx)
 	if err != nil {
 		return nil, err
@@ -361,11 +474,23 @@ func (s *UserService) ImportTemplate() [][]string {
 }
 
 // ImportData 导入用户。
-func (s *UserService) ImportData(file multipart.File, updateSupport bool, operator string) (string, error) {
-	reader := csv.NewReader(file)
-	records, err := reader.ReadAll()
-	if err != nil {
-		return "", err
+func (s *UserService) ImportData(file multipart.File, updateSupport bool, operator string, actorID uint) (string, error) {
+	reader := csv.NewReader(io.LimitReader(file, MaxUploadSize))
+	reader.FieldsPerRecord = -1
+	const maxImportRows = 5000
+	records := make([][]string, 0, 128)
+	for {
+		record, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if len(records) >= maxImportRows+1 {
+			return "", fmt.Errorf("导入数据不能超过 %d 行", maxImportRows)
+		}
+		records = append(records, record)
 	}
 	if len(records) <= 1 {
 		return "导入数据为空", nil
@@ -443,14 +568,21 @@ func (s *UserService) ImportData(file multipart.File, updateSupport bool, operat
 		if len(row) > 7 {
 			u.Remark = strings.TrimSpace(row[7])
 		}
-		pwd, _ := s.defaultPassword()
-		u.Password = pwd
-		if err := s.Add(u, nil, nil, operator); err != nil {
+		pwd, err := RandomPassword(16)
+		if err != nil {
 			failure++
 			msgs = append(msgs, err.Error())
 			continue
 		}
+		u.Password = pwd
+		if err := s.Add(u, nil, nil, operator, actorID); err != nil {
+			failure++
+			msgs = append(msgs, err.Error())
+			continue
+		}
+		_ = s.DB.Model(&models.User{}).Where("id = ?", u.ID).Update("pwd_update_date", nil).Error
 		success++
+		msgs = append(msgs, fmt.Sprintf("账号 %s 初始密码 %s", userName, pwd))
 	}
 	msg := fmt.Sprintf("导入完成，成功 %d 条，失败 %d 条", success, failure)
 	if len(msgs) > 0 {
@@ -554,15 +686,4 @@ func (s *UserService) postGroupName(userID uint) (string, error) {
 		Where("up.user_id = ?", userID).
 		Pluck("p.post_name", &names).Error
 	return strings.Join(names, ","), err
-}
-
-func (s *UserService) defaultPassword() (string, error) {
-	var cfg models.Config
-	if err := s.DB.Where("config_key = ?", "sys.user.initPassword").First(&cfg).Error; err != nil {
-		return "123456", nil
-	}
-	if cfg.ConfigValue == "" {
-		return "123456", nil
-	}
-	return cfg.ConfigValue, nil
 }

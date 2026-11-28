@@ -15,13 +15,13 @@ func registerConfigRouter(g *gin.RouterGroup) {
 	h := hsystem.ConfigHandler{}
 	r := g.Group("/system/config")
 	{
-		r.GET("/list", h.List)
-		r.GET("/configKey/:configKey", h.GetByKey)
-		r.DELETE("/refreshCache", h.RefreshCache)
-		r.GET("/:configId", h.Get)
-		r.POST("", h.Add)
-		r.POST("/export", h.Export)
-		r.PUT("", h.Edit)
-		r.DELETE("/:configId", h.Delete)
+		r.GET("/list", router.Perm("system:config:list"), h.List)
+		r.GET("/configKey/:configKey", router.Perm("system:config:query"), h.GetByKey)
+		r.DELETE("/refreshCache", router.Perm("system:config:edit"), h.RefreshCache)
+		r.GET("/:configId", router.Perm("system:config:query"), h.Get)
+		r.POST("", router.Perm("system:config:add"), h.Add)
+		r.POST("/export", router.Perm("system:config:export"), h.Export)
+		r.PUT("", router.Perm("system:config:edit"), h.Edit)
+		r.DELETE("/:configId", router.Perm("system:config:remove"), h.Delete)
 	}
 }

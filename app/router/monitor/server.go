@@ -13,5 +13,5 @@ func init() {
 
 func registerServerRouter(g *gin.RouterGroup) {
 	h := hmonitor.ServerHandler{}
-	g.GET("/monitor/server", h.GetInfo)
+	g.GET("/monitor/server", router.Perm("monitor:server:list"), h.GetInfo)
 }

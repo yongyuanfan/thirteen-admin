@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
@@ -17,7 +18,11 @@ func WriteCSV(ctx *gin.Context, filename string, headers []string, rows [][]stri
 	w := csv.NewWriter(&buf)
 	_ = w.Write(headers)
 	for _, row := range rows {
-		_ = w.Write(row)
+		safe := make([]string, len(row))
+		for i, cell := range row {
+			safe[i] = csvSafe(cell)
+		}
+		_ = w.Write(safe)
 	}
 	w.Flush()
 
@@ -29,4 +34,18 @@ func WriteCSV(ctx *gin.Context, filename string, headers []string, rows [][]stri
 	ctx.Header("Content-Disposition", fmt.Sprintf("attachment; filename*=UTF-8''%s", url.QueryEscape(name)))
 	ctx.Header("download-filename", url.QueryEscape(name))
 	ctx.Data(200, "application/vnd.ms-excel;charset=utf-8", buf.Bytes())
+}
+
+// csvSafe 防止 Excel 把单元格内容当作公式执行（CSV 公式注入）。
+func csvSafe(value string) string {
+	trimmed := strings.TrimLeft(value, " \t\r\n")
+	if trimmed == "" {
+		return value
+	}
+	switch trimmed[0] {
+	case '=', '+', '-', '@':
+		return "'" + value
+	default:
+		return value
+	}
 }

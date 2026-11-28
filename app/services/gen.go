@@ -59,7 +59,7 @@ func (s *GenService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
 	}
-	q = ApplyOrder(q, ctx, "id desc")
+	q = ApplyOrder(q, ctx, "id desc", "id", "table_name", "table_comment", "created_at")
 	var tables []models.GenTable
 	if err := ApplyPage(q, page).Find(&tables).Error; err != nil {
 		return 0, nil, err
@@ -267,6 +267,13 @@ func (s *GenService) CreateTable(sql, tplWebType, operator string) error {
 	if sql == "" {
 		return errors.New("SQL 不能为空")
 	}
+	normalized := strings.ToUpper(sql)
+	if !strings.HasPrefix(normalized, "CREATE TABLE") {
+		return errors.New("仅允许执行 CREATE TABLE 语句")
+	}
+	if strings.Count(strings.TrimSuffix(sql, ";"), ";") > 0 {
+		return errors.New("不允许多条 SQL 语句")
+	}
 	if err := s.DB.Exec(sql).Error; err != nil {
 		return err
 	}
@@ -341,7 +348,7 @@ func (s *GenService) SynchDb(tableName, operator string) error {
 	})
 }
 
-// GenCode 按自定义路径生成代码（占位实现）。
+// GenCode 自定义路径写入涉及任意文件写风险，当前只支持批量下载。
 func (s *GenService) GenCode(tableName string) error {
 	var count int64
 	if err := s.DB.Model(&models.GenTable{}).Where("table_name = ?", tableName).Count(&count).Error; err != nil {
@@ -350,7 +357,7 @@ func (s *GenService) GenCode(tableName string) error {
 	if count == 0 {
 		return errors.New("生成表不存在")
 	}
-	return nil
+	return errors.New("自定义路径生成已停用，请使用批量下载生成 ZIP")
 }
 
 // BatchGenCode 批量生成 zip。

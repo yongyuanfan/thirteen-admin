@@ -15,12 +15,12 @@ func registerDeptRouter(g *gin.RouterGroup) {
 	h := hsystem.DeptHandler{}
 	r := g.Group("/system/dept")
 	{
-		r.GET("/list", h.List)
-		r.GET("/list/exclude/:deptId", h.ListExclude)
-		r.GET("/:deptId", h.Get)
-		r.POST("", h.Add)
-		r.PUT("", h.Edit)
-		r.PUT("/updateSort", h.UpdateSort)
-		r.DELETE("/:deptId", h.Delete)
+		r.GET("/list", router.Perm("system:dept:list"), h.List)
+		r.GET("/list/exclude/:deptId", router.Perm("system:dept:list"), h.ListExclude)
+		r.GET("/:deptId", router.Perm("system:dept:query"), h.Get)
+		r.POST("", router.Perm("system:dept:add"), h.Add)
+		r.PUT("", router.Perm("system:dept:edit"), h.Edit)
+		r.PUT("/updateSort", router.Perm("system:dept:edit"), h.UpdateSort)
+		r.DELETE("/:deptId", router.Perm("system:dept:remove"), h.Delete)
 	}
 }

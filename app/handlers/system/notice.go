@@ -40,7 +40,17 @@ func (e NoticeHandler) Get(c *gin.Context) {
 		return
 	}
 	id, _ := strconv.ParseUint(c.Param("noticeId"), 10, 64)
-	data, err := s.Get(uint(id))
+	canReadDraft, err := services.HasAnyPermission(e.Orm, services.ContextUserID(c), "system:notice:list", "system:notice:query")
+	if err != nil {
+		e.InternalError(c, err)
+		return
+	}
+	var data map[string]any
+	if canReadDraft {
+		data, err = s.Get(uint(id))
+	} else {
+		data, err = s.GetPublished(uint(id))
+	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			e.NotFound(c, "公告不存在")

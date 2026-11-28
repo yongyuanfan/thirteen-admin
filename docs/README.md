@@ -1,5 +1,9 @@
 # thirteen-admin 文档
 
+## 部署运维
+
+**[DEPLOYMENT.md](./DEPLOYMENT.md)**
+
 ## 接口文档
 
 面向 [thirteen-admin-ui](../../thirteen-admin-ui) 的后端 HTTP 接口契约：

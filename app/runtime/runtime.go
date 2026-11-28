@@ -9,12 +9,13 @@ import (
 
 // 进程级共享依赖（连接池与无请求状态组件）。
 var (
-	db      *gorm.DB
-	cache   storage.Cache
-	jwt     *services.JWTManager
-	online  *services.OnlineService
-	captcha *services.CaptchaService
-	file    *services.FileService
+	db        *gorm.DB
+	cache     storage.Cache
+	jwt       *services.JWTManager
+	online    *services.OnlineService
+	captcha   *services.CaptchaService
+	file      *services.FileService
+	scheduler *services.JobScheduler
 )
 
 // SetDB 设置全局 DB 连接池。
@@ -52,3 +53,9 @@ func SetFile(v *services.FileService) { file = v }
 
 // File 返回文件服务。
 func File() *services.FileService { return file }
+
+// SetScheduler 设置定时任务调度器。
+func SetScheduler(v *services.JobScheduler) { scheduler = v }
+
+// Scheduler 返回定时任务调度器。
+func Scheduler() *services.JobScheduler { return scheduler }

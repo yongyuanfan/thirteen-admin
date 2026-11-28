@@ -5,7 +5,6 @@ bin
 tmp
 bugs
 runtime/
-docs/
 *.md
 config/settings.local.yml
 config/settings.yml

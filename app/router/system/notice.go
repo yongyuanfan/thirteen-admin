@@ -15,14 +15,14 @@ func registerNoticeRouter(g *gin.RouterGroup) {
 	h := hsystem.NoticeHandler{}
 	r := g.Group("/system/notice")
 	{
-		r.GET("/list", h.List)
+		r.GET("/list", router.Perm("system:notice:list"), h.List)
 		r.GET("/listTop", h.ListTop)
-		r.GET("/readUsers/list", h.ReadUsersList)
+		r.GET("/readUsers/list", router.Perm("system:notice:query"), h.ReadUsersList)
 		r.GET("/:noticeId", h.Get)
-		r.POST("", h.Add)
+		r.POST("", router.Perm("system:notice:add"), h.Add)
 		r.POST("/markRead", h.MarkRead)
 		r.POST("/markReadAll", h.MarkReadAll)
-		r.PUT("", h.Edit)
-		r.DELETE("/:noticeId", h.Delete)
+		r.PUT("", router.Perm("system:notice:edit"), h.Edit)
+		r.DELETE("/:noticeId", router.Perm("system:notice:remove"), h.Delete)
 	}
 }

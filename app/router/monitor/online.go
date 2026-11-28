@@ -15,7 +15,7 @@ func registerOnlineRouter(g *gin.RouterGroup) {
 	h := hmonitor.OnlineHandler{}
 	r := g.Group("/monitor/online")
 	{
-		r.GET("/list", h.List)
-		r.DELETE("/:tokenId", h.ForceLogout)
+		r.GET("/list", router.Perm("monitor:online:query"), h.List)
+		r.DELETE("/:tokenId", router.Perm("monitor:online:forceLogout"), h.ForceLogout)
 	}
 }

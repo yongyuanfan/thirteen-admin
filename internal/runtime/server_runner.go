@@ -4,6 +4,8 @@ import (
 	"context"
 	"os"
 	"os/signal"
+	"syscall"
+	appRuntime "thirteen-admin/app/runtime"
 	"thirteen-admin/internal/config"
 	"thirteen-admin/internal/logging"
 	"thirteen-admin/internal/storage"
@@ -39,6 +41,9 @@ func RunServer(configPath string) error {
 		return err
 	}
 	defer func() {
+		if scheduler := appRuntime.Scheduler(); scheduler != nil {
+			scheduler.Stop()
+		}
 		_ = logging.Close()
 	}()
 
@@ -50,7 +55,7 @@ func RunServer(configPath string) error {
 	runtime.PrintEndpoints()
 
 	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, os.Interrupt)
+	signal.Notify(quit, os.Interrupt, syscall.SIGTERM)
 	select {
 	case <-quit:
 	case err := <-errCh:

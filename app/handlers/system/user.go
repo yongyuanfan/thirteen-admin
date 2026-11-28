@@ -54,7 +54,7 @@ func (e UserHandler) Get(c *gin.Context) {
 		n, _ := strconv.ParseUint(idStr, 10, 64)
 		userID = uint(n)
 	}
-	user, posts, roles, postIDs, roleIDs, err := svc.FormData(userID)
+	user, posts, roles, postIDs, roleIDs, err := svc.FormData(userID, services.ContextUserID(c))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			e.NotFound(c, "用户不存在")
@@ -121,7 +121,7 @@ func (e UserHandler) Add(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := svc.Add(e.bindUser(req), req.RoleIDs, req.PostIDs, services.ContextUserName(c)); err != nil {
+	if err := svc.Add(e.bindUser(req), req.RoleIDs, req.PostIDs, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -140,9 +140,12 @@ func (e UserHandler) Edit(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := svc.Edit(e.bindUser(req), req.RoleIDs, req.PostIDs, services.ContextUserName(c)); err != nil {
+	if err := svc.Edit(e.bindUser(req), req.RoleIDs, req.PostIDs, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
+	}
+	if req.Status == "1" {
+		revokeUserSessions(c, svc, req.UserID)
 	}
 	e.SuccessMsg(c, "修改成功")
 }
@@ -159,9 +162,12 @@ func (e UserHandler) Delete(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := svc.Delete(ids); err != nil {
+	if err := svc.Delete(ids, services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
+	}
+	for _, id := range ids {
+		revokeUserSessions(c, svc, id)
 	}
 	e.SuccessMsg(c, "删除成功")
 }
@@ -183,10 +189,11 @@ func (e UserHandler) ResetPwd(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := svc.ResetPwd(req.UserID, req.Password, services.ContextUserName(c)); err != nil {
+	if err := svc.ResetPwd(req.UserID, req.Password, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	revokeUserSessions(c, svc, req.UserID)
 	e.SuccessMsg(c, "修改成功")
 }
 
@@ -207,9 +214,12 @@ func (e UserHandler) ChangeStatus(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := svc.ChangeStatus(req.UserID, req.Status, services.ContextUserName(c)); err != nil {
+	if err := svc.ChangeStatus(req.UserID, req.Status, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
+	}
+	if req.Status == "1" {
+		revokeUserSessions(c, svc, req.UserID)
 	}
 	e.SuccessMsg(c, "修改成功")
 }
@@ -273,6 +283,12 @@ func (e UserHandler) UpdatePwd(c *gin.Context) {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
+	if online := runtime.Online(); online != nil {
+		if user, err := svc.Get(services.ContextUserID(c)); err == nil {
+			userName, _ := user["userName"].(string)
+			_ = online.RemoveByUserNameExcept(c.Request.Context(), userName, services.ContextSid(c))
+		}
+	}
 	e.SuccessMsg(c, "修改成功")
 }
 
@@ -294,9 +310,9 @@ func (e UserHandler) Avatar(c *gin.Context) {
 		return
 	}
 	defer f.Close()
-	_, _, urlPath, err := runtime.File().SaveUpload(file.Filename, f)
+	_, _, urlPath, err := runtime.File().SaveUpload(file.Filename, file.Size, f)
 	if err != nil {
-		e.InternalError(c, err)
+		e.BadRequest(c, err.Error())
 		return
 	}
 	if err := svc.UpdateAvatar(services.ContextUserID(c), urlPath); err != nil {
@@ -314,7 +330,7 @@ func (e UserHandler) AuthRole(c *gin.Context) {
 		return
 	}
 	userID, _ := strconv.ParseUint(c.Param("userId"), 10, 64)
-	user, roles, err := svc.AuthRole(uint(userID))
+	user, roles, err := svc.AuthRole(uint(userID), services.ContextUserID(c))
 	if err != nil {
 		e.InternalError(c, err)
 		return
@@ -338,7 +354,7 @@ func (e UserHandler) SaveAuthRole(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := svc.SaveAuthRole(uint(userID), roleIDs); err != nil {
+	if err := svc.SaveAuthRole(uint(userID), roleIDs, services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -398,6 +414,10 @@ func (e UserHandler) ImportData(c *gin.Context) {
 		e.BadRequest(c, "请选择导入文件")
 		return
 	}
+	if file.Size > services.MaxUploadSize {
+		e.BadRequest(c, "导入文件不能超过 10MB")
+		return
+	}
 	f, err := file.Open()
 	if err != nil {
 		e.InternalError(c, err)
@@ -405,10 +425,20 @@ func (e UserHandler) ImportData(c *gin.Context) {
 	}
 	defer f.Close()
 	updateSupport := c.DefaultQuery("updateSupport", "0") == "1"
-	msg, err := svc.ImportData(f, updateSupport, services.ContextUserName(c))
+	msg, err := svc.ImportData(f, updateSupport, services.ContextUserName(c), services.ContextUserID(c))
 	if err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
 	e.SuccessMsg(c, msg)
+}
+
+func revokeUserSessions(c *gin.Context, svc *services.UserService, userID uint) {
+	userName, err := svc.UserName(userID)
+	if err != nil || userName == "" {
+		return
+	}
+	if online := runtime.Online(); online != nil {
+		_ = online.RemoveByUserName(c.Request.Context(), userName)
+	}
 }

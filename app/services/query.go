@@ -25,8 +25,12 @@ func ParsePage(ctx *gin.Context) PageQuery {
 	if pageSize < 1 {
 		pageSize = 10
 	}
-	if pageSize > 500 {
-		pageSize = 500
+	maxPageSize := 500
+	if ctx.GetBool("exportAll") {
+		maxPageSize = 10000
+	}
+	if pageSize > maxPageSize {
+		pageSize = maxPageSize
 	}
 	return PageQuery{PageNum: pageNum, PageSize: pageSize}
 }
@@ -37,18 +41,26 @@ func ApplyPage(db *gorm.DB, page PageQuery) *gorm.DB {
 	return db.Offset(offset).Limit(page.PageSize)
 }
 
-// ApplyOrder 应用排序（orderByColumn 为属性名或列名）。
-func ApplyOrder(db *gorm.DB, ctx *gin.Context, defaultOrder string) *gorm.DB {
-	col := ctx.Query("orderByColumn")
-	asc := strings.ToLower(ctx.Query("isAsc"))
-	if col == "" {
+// ApplyOrder 应用排序。
+// 仅允许 allowed 中声明的列，未命中时回退 defaultOrder，避免 SQL 注入。
+func ApplyOrder(db *gorm.DB, ctx *gin.Context, defaultOrder string, allowed ...string) *gorm.DB {
+	col := strings.TrimSpace(ctx.Query("orderByColumn"))
+	if col == "" || len(allowed) == 0 {
 		return db.Order(defaultOrder)
 	}
-	col = toSnake(col)
-	if asc == "asc" || asc == "ascending" {
-		return db.Order(col + " asc")
+	normalized := toSnake(col)
+	permitted := make(map[string]struct{}, len(allowed))
+	for _, item := range allowed {
+		permitted[toSnake(item)] = struct{}{}
 	}
-	return db.Order(col + " desc")
+	if _, ok := permitted[normalized]; !ok {
+		return db.Order(defaultOrder)
+	}
+	asc := strings.ToLower(ctx.Query("isAsc"))
+	if asc == "asc" || asc == "ascending" {
+		return db.Order(normalized + " asc")
+	}
+	return db.Order(normalized + " desc")
 }
 
 // ApplyTimeRange 应用 params[beginTime]/params[endTime]。
@@ -128,6 +140,16 @@ func ContextUserID(ctx *gin.Context) uint {
 	default:
 		return 0
 	}
+}
+
+// ContextSid 从 gin context 取当前会话 ID。
+func ContextSid(ctx *gin.Context) string {
+	v, ok := ctx.Get("authSid")
+	if !ok {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
 }
 
 // ContextUserName 从 gin context 取用户名。

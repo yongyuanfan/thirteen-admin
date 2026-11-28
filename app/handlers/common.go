@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"thirteen-admin/app/runtime"
+	"thirteen-admin/app/services"
 	"thirteen-admin/internal/base/handler"
 
 	"github.com/gin-gonic/gin"
@@ -31,9 +32,9 @@ func (e CommonHandler) Upload(c *gin.Context) {
 		return
 	}
 	defer f.Close()
-	fileName, newFileName, urlPath, err := files.SaveUpload(file.Filename, f)
+	fileName, newFileName, urlPath, err := files.SaveUpload(file.Filename, file.Size, f)
 	if err != nil {
-		e.InternalError(c, err)
+		e.BadRequest(c, err.Error())
 		return
 	}
 	e.OK(c, gin.H{
@@ -49,6 +50,17 @@ func (e CommonHandler) Download(c *gin.Context) {
 	files := runtime.File()
 	name := c.Query("fileName")
 	del := c.Query("delete") == "true"
+	if del {
+		admin, err := services.IsAdminUser(runtime.DB(), services.ContextUserID(c))
+		if err != nil {
+			e.InternalError(c, err)
+			return
+		}
+		if !admin {
+			e.Forbidden(c, "仅超级管理员可删除文件")
+			return
+		}
+	}
 	abs, err := files.Resolve(name)
 	if err != nil {
 		e.BadRequest(c, err.Error())

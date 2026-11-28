@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"thirteen-admin/internal/config"
+	"time"
 )
 
 // HTTPService 封装 HTTP 服务的构建、启动和停止逻辑。
@@ -24,8 +25,13 @@ func NewHTTPService(httpConfig config.HTTP, handler http.Handler) *HTTPService {
 	return &HTTPService{
 		httpConfig: httpConfig,
 		server: &http.Server{
-			Addr:    fmt.Sprintf("%s:%d", httpConfig.Host, httpConfig.Port),
-			Handler: handler,
+			Addr:              fmt.Sprintf("%s:%d", httpConfig.Host, httpConfig.Port),
+			Handler:           handler,
+			ReadHeaderTimeout: 5 * time.Second,
+			ReadTimeout:       60 * time.Second,
+			WriteTimeout:      120 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			MaxHeaderBytes:    1 << 20,
 		},
 	}
 }
