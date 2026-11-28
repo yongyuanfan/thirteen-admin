@@ -2,7 +2,7 @@
 
 ## 1. 必填环境变量
 
-生产配置 `config/settings.yml` / `config/settings.container.yml` 使用 `${VAR}` 占位符，启动时校验：
+完整模板见 [.env.example](../.env.example)，已按「应用/HTTP、JWT、数据库、缓存、日志、功能开关」分类并带注释。生产配置 `config/settings.yml` / `config/settings.container.yml` 使用 `${VAR}` 占位符，启动时校验：
 
 ```bash
 JWT_SECRET=$(openssl rand -hex 32)     # 至少 32 字节

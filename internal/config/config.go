@@ -78,38 +78,80 @@ func applyEnvOverrides(app *Application) {
 			}
 		}
 	}
+	setBool := func(key string, target *bool) {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			if b, err := strconv.ParseBool(v); err == nil {
+				*target = b
+			}
+		}
+	}
+	setBoolPtr := func(key string, target **bool) {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			if b, err := strconv.ParseBool(v); err == nil {
+				*target = &b
+			}
+		}
+	}
+	setCSV := func(key string, target *[]string) {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			parts := strings.Split(v, ",")
+			values := make([]string, 0, len(parts))
+			for _, part := range parts {
+				part = strings.TrimSpace(part)
+				if part != "" {
+					values = append(values, part)
+				}
+			}
+			*target = values
+		}
+	}
 
 	setString("APP_MODE", &app.Mode)
+	setString("APP_NAME", &app.Name)
+	setBool("HTTP_ENABLED", &app.HTTP.Enabled)
+	setString("HTTP_HOST", &app.HTTP.Host)
 	setInt("HTTP_PORT", &app.HTTP.Port)
-	setString("JWT_SECRET", &app.JWT.Secret)
+	setCSV("HTTP_TRUSTED_PROXIES", &app.HTTP.TrustedProxies)
+	if len(app.HTTP.TrustedProxies) == 0 {
+		// 兼容旧变量名。
+		setCSV("TRUSTED_PROXIES", &app.HTTP.TrustedProxies)
+	}
 
+	setString("JWT_SECRET", &app.JWT.Secret)
+	setInt("JWT_EXPIRES_IN", &app.JWT.ExpiresIn)
+	setInt("JWT_REFRESH_EXPIRES_IN", &app.JWT.RefreshExpiresIn)
+	setBoolPtr("JWT_AUTO_REFRESH_TOKEN", &app.JWT.AutoRefreshToken)
+	setBoolPtr("JWT_AUTO_REVOKE_TOKEN", &app.JWT.AutoRevokeToken)
+
+	setBool("LOG_ENABLED", &app.Logging.Enabled)
+	setString("LOG_LEVEL", &app.Logging.Level)
+	setString("LOG_FILE_PATH", &app.Logging.FilePath)
+
+	setString("DATABASE_DRIVER", &app.Database.Driver)
+	setBoolPtr("DATABASE_AUTO_MIGRATE", &app.Database.AutoMigrate)
 	setString("MYSQL_HOST", &app.Database.MySQL.Host)
 	setInt("MYSQL_PORT", &app.Database.MySQL.Port)
 	setString("MYSQL_USER", &app.Database.MySQL.User)
 	setString("MYSQL_PASSWORD", &app.Database.MySQL.Password)
 	setString("MYSQL_DATABASE", &app.Database.MySQL.Database)
+	setString("MYSQL_CHARSET", &app.Database.MySQL.Charset)
 
 	setString("POSTGRES_HOST", &app.Database.Postgres.Host)
 	setInt("POSTGRES_PORT", &app.Database.Postgres.Port)
 	setString("POSTGRES_USER", &app.Database.Postgres.User)
 	setString("POSTGRES_PASSWORD", &app.Database.Postgres.Password)
 	setString("POSTGRES_DATABASE", &app.Database.Postgres.Database)
+	setString("POSTGRES_SSLMODE", &app.Database.Postgres.SSLMode)
 
+	setString("CACHE_DRIVER", &app.Cache.Driver)
+	setString("CACHE_FILE_PATH", &app.Cache.File.Path)
 	setString("REDIS_HOST", &app.Cache.Redis.Host)
 	setInt("REDIS_PORT", &app.Cache.Redis.Port)
 	setString("REDIS_PASSWORD", &app.Cache.Redis.Password)
-	setString("CACHE_DRIVER", &app.Cache.Driver)
-	if v := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); v != "" {
-		parts := strings.Split(v, ",")
-		proxies := make([]string, 0, len(parts))
-		for _, part := range parts {
-			part = strings.TrimSpace(part)
-			if part != "" {
-				proxies = append(proxies, part)
-			}
-		}
-		app.HTTP.TrustedProxies = proxies
-	}
+	setInt("REDIS_DB", &app.Cache.Redis.DB)
+
+	setBool("FEATURE_CODE_GEN_ENABLED", &app.Features.CodeGenEnabled)
+	setBool("FEATURE_SWAGGER_ENABLED", &app.Features.SwaggerEnabled)
 }
 
 // validate 校验生产环境的关键配置，避免默认密钥/弱口令上线。
