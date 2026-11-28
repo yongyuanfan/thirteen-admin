@@ -75,6 +75,12 @@ func registerBaseRouter(engine *gin.Engine) {
 			ctx.JSON(http.StatusServiceUnavailable, gin.H{"status": "db_unreachable"})
 			return
 		}
+		if cache := storage.GetCache(); cache != nil {
+			if err := cache.Ping(pingCtx); err != nil {
+				ctx.JSON(http.StatusServiceUnavailable, gin.H{"status": "cache_unreachable"})
+				return
+			}
+		}
 		ctx.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 }

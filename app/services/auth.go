@@ -24,7 +24,7 @@ var (
 	ErrCaptchaInvalid     = errors.New("验证码错误")
 	ErrRegisterDisabled   = errors.New("当前系统没有开启注册功能")
 	ErrSessionRevoked     = errors.New("登录状态已过期")
-	ErrAccountLocked      = errors.New("账号已被锁定，请稍后再试或联系管理员解锁")
+	ErrAccountLocked      = errors.New("登录失败次数过多，请稍后再试或联系管理员解锁")
 )
 
 const (
@@ -72,7 +72,7 @@ func (s *AuthService) Login(ctx context.Context, username, password, code, uuid,
 		s.recordLogin(username, ip, "1", "验证码错误")
 		return nil, ErrCaptchaInvalid
 	}
-	locked, err := s.isLoginLocked(ctx, username)
+	locked, err := s.isLoginLocked(ctx, username, ip)
 	if err != nil {
 		return nil, err
 	}
@@ -84,22 +84,22 @@ func (s *AuthService) Login(ctx context.Context, username, password, code, uuid,
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			s.recordLogin(username, ip, "1", "用户不存在")
-			s.recordLoginFailure(ctx, username)
+			s.recordLoginFailure(ctx, username, ip)
 			return nil, ErrInvalidCredentials
 		}
 		return nil, err
 	}
 	if user.Status == "1" || user.DelFlag == "2" {
 		s.recordLogin(username, ip, "1", "用户已停用")
-		s.recordLoginFailure(ctx, username)
+		s.recordLoginFailure(ctx, username, ip)
 		return nil, ErrUserDisabled
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(password)); err != nil {
 		s.recordLogin(username, ip, "1", "密码错误")
-		s.recordLoginFailure(ctx, username)
+		s.recordLoginFailure(ctx, username, ip)
 		return nil, ErrInvalidCredentials
 	}
-	s.clearLoginFailures(ctx, username)
+	s.clearLoginFailures(ctx, username, ip)
 	pair, err := s.jwt.IssuePair(user.ID, user.UserName, "", time.Time{})
 	if err != nil {
 		return nil, err
@@ -263,9 +263,6 @@ func (s *AuthService) Register(ctx context.Context, username, password, code, uu
 
 // Logout 退出：按 sid 删除在线会话（auto_revoke_token 开启时后续鉴权立即失败）。
 func (s *AuthService) Logout(ctx context.Context, accessToken, refreshToken string) error {
-	if s.online == nil {
-		return nil
-	}
 	sid := ""
 	if accessToken != "" && s.jwt != nil {
 		if claims, err := s.jwt.ParseIgnoreExpiry(accessToken); err == nil && claims.Sid != "" {
@@ -278,6 +275,10 @@ func (s *AuthService) Logout(ctx context.Context, accessToken, refreshToken stri
 		}
 	}
 	if sid == "" {
+		return nil
+	}
+	_ = ClearScreenLock(ctx, s.cache, sid)
+	if s.online == nil {
 		return nil
 	}
 	return s.online.Remove(ctx, sid)
@@ -375,22 +376,22 @@ func (s *AuthService) isRegisterEnabled() bool {
 	return strings.EqualFold(cfg.ConfigValue, "true")
 }
 
-func (s *AuthService) isLoginLocked(ctx context.Context, username string) (bool, error) {
+func (s *AuthService) isLoginLocked(ctx context.Context, username, ip string) (bool, error) {
 	if s.cache == nil || username == "" {
 		return false, nil
 	}
-	ok, err := s.cache.Exists(ctx, loginLockKey(username))
+	ok, err := s.cache.Exists(ctx, loginLockKey(username, ip))
 	if err != nil {
 		return false, err
 	}
 	return ok, nil
 }
 
-func (s *AuthService) recordLoginFailure(ctx context.Context, username string) {
+func (s *AuthService) recordLoginFailure(ctx context.Context, username, ip string) {
 	if s.cache == nil || username == "" {
 		return
 	}
-	key := loginFailKeyPref + username
+	key := loginFailKey(username, ip)
 	count := 0
 	if raw, err := s.cache.Get(ctx, key); err == nil {
 		if n, convErr := strconv.Atoi(raw); convErr == nil {
@@ -399,18 +400,18 @@ func (s *AuthService) recordLoginFailure(ctx context.Context, username string) {
 	}
 	count++
 	if count >= loginMaxFailures {
-		_ = s.cache.Set(ctx, loginLockKey(username), "1", loginLockTTL)
+		_ = s.cache.Set(ctx, loginLockKey(username, ip), "1", loginLockTTL)
 		_ = s.cache.Del(ctx, key)
 		return
 	}
 	_ = s.cache.Set(ctx, key, strconv.Itoa(count), loginLockTTL)
 }
 
-func (s *AuthService) clearLoginFailures(ctx context.Context, username string) {
+func (s *AuthService) clearLoginFailures(ctx context.Context, username, ip string) {
 	if s.cache == nil || username == "" {
 		return
 	}
-	_ = s.cache.Del(ctx, loginFailKeyPref+username, loginLockKey(username))
+	_ = s.cache.Del(ctx, loginFailKey(username, ip), loginLockKey(username, ip))
 }
 
 func (s *AuthService) recordLogin(username, ip, status, msg string) {

@@ -1,10 +1,12 @@
 services:
   thirteen-admin-server:
-    image: 148.70.103.64:5000/thirteen-admin-server:1.0.0
+    build: .
+    image: ${ADMIN_IMAGE:-thirteen-admin-server:local}
     container_name: thirteen-admin-server
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    # 不把 8080 发布到宿主机。由网关容器加入同一网络后访问服务名。
+    expose:
+      - "8080"
     environment:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       MYSQL_HOST: ${MYSQL_HOST:-mysql-server}
@@ -14,11 +16,11 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-thirteen-admin}
       REDIS_HOST: ${REDIS_HOST:-redis-server}
       REDIS_PORT: ${REDIS_PORT:-6379}
-      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
     healthcheck:
       test: ["CMD", "/app/thirteen-admin-server", "healthcheck"]
       interval: 30s
       timeout: 5s
       retries: 3
-

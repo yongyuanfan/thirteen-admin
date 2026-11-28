@@ -32,6 +32,10 @@ func (s *DeptService) List(ctx *gin.Context) ([]map[string]any, error) {
 	if status := ctx.Query("status"); status != "" {
 		q = q.Where("status = ?", status)
 	}
+	q, err := ApplyDeptScope(s.DB, q, ContextUserID(ctx))
+	if err != nil {
+		return nil, err
+	}
 	if err := q.Order("parent_id asc, order_num asc").Find(&depts).Error; err != nil {
 		return nil, err
 	}
@@ -43,13 +47,17 @@ func (s *DeptService) List(ctx *gin.Context) ([]map[string]any, error) {
 }
 
 // ListExclude 排除指定部门及其子孙。
-func (s *DeptService) ListExclude(excludeID uint) ([]map[string]any, error) {
+func (s *DeptService) ListExclude(actorID, excludeID uint) ([]map[string]any, error) {
 	excludeIDs, err := s.ChildDeptIDs(excludeID)
 	if err != nil {
 		return nil, err
 	}
 	var depts []models.Dept
 	q := s.DB.Where("del_flag = ?", "0")
+	q, err = ApplyDeptScope(s.DB, q, actorID)
+	if err != nil {
+		return nil, err
+	}
 	if len(excludeIDs) > 0 {
 		q = q.Where("id NOT IN ?", excludeIDs)
 	}
@@ -64,7 +72,11 @@ func (s *DeptService) ListExclude(excludeID uint) ([]map[string]any, error) {
 }
 
 // Get 获取部门详情。
-func (s *DeptService) Get(id uint) (map[string]any, error) {
+func (s *DeptService) Get(actorID, id uint) (map[string]any, error) {
+	deptID := id
+	if err := EnsureDeptInDataScope(s.DB, actorID, &deptID); err != nil {
+		return nil, err
+	}
 	var dept models.Dept
 	if err := s.DB.Where("id = ? AND del_flag = ?", id, "0").First(&dept).Error; err != nil {
 		return nil, err
@@ -73,7 +85,10 @@ func (s *DeptService) Get(id uint) (map[string]any, error) {
 }
 
 // Add 新增部门。
-func (s *DeptService) Add(dept *models.Dept, operator string) error {
+func (s *DeptService) Add(dept *models.Dept, operator string, actorID uint) error {
+	if err := ensureDeptParentAllowed(s.DB, actorID, dept.ParentID); err != nil {
+		return err
+	}
 	ancestors, err := s.buildAncestors(dept.ParentID)
 	if err != nil {
 		return err
@@ -85,7 +100,13 @@ func (s *DeptService) Add(dept *models.Dept, operator string) error {
 }
 
 // Edit 修改部门。
-func (s *DeptService) Edit(dept *models.Dept, operator string) error {
+func (s *DeptService) Edit(dept *models.Dept, operator string, actorID uint) error {
+	if err := EnsureDeptInDataScope(s.DB, actorID, &dept.ID); err != nil {
+		return err
+	}
+	if err := ensureDeptParentAllowed(s.DB, actorID, dept.ParentID); err != nil {
+		return err
+	}
 	var old models.Dept
 	if err := s.DB.Where("id = ? AND del_flag = ?", dept.ID, "0").First(&old).Error; err != nil {
 		return err
@@ -125,10 +146,16 @@ func (s *DeptService) Edit(dept *models.Dept, operator string) error {
 }
 
 // UpdateSort 批量更新排序。
-func (s *DeptService) UpdateSort(idsStr, numsStr string) error {
+func (s *DeptService) UpdateSort(actorID uint, idsStr, numsStr string) error {
 	ids, nums, err := ParseSortUpdate(idsStr, numsStr)
 	if err != nil {
 		return err
+	}
+	for _, id := range ids {
+		deptID := id
+		if err := EnsureDeptInDataScope(s.DB, actorID, &deptID); err != nil {
+			return err
+		}
 	}
 	return s.DB.Transaction(func(tx *gorm.DB) error {
 		for i, id := range ids {
@@ -141,7 +168,10 @@ func (s *DeptService) UpdateSort(idsStr, numsStr string) error {
 }
 
 // Delete 删除部门。
-func (s *DeptService) Delete(id uint) error {
+func (s *DeptService) Delete(actorID, id uint) error {
+	if err := EnsureDeptInDataScope(s.DB, actorID, &id); err != nil {
+		return err
+	}
 	var childCount int64
 	if err := s.DB.Model(&models.Dept{}).Where("parent_id = ? AND del_flag = ?", id, "0").Count(&childCount).Error; err != nil {
 		return err
@@ -160,9 +190,14 @@ func (s *DeptService) Delete(id uint) error {
 }
 
 // TreeSelect 部门下拉树。
-func (s *DeptService) TreeSelect() ([]map[string]any, error) {
+func (s *DeptService) TreeSelect(actorID uint) ([]map[string]any, error) {
 	var depts []models.Dept
-	if err := s.DB.Where("del_flag = ?", "0").Order("parent_id asc, order_num asc").Find(&depts).Error; err != nil {
+	q := s.DB.Where("del_flag = ?", "0")
+	q, err := ApplyDeptScope(s.DB, q, actorID)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.Order("parent_id asc, order_num asc").Find(&depts).Error; err != nil {
 		return nil, err
 	}
 	return BuildDeptTreeSelect(depts, 0), nil
@@ -191,4 +226,18 @@ func (s *DeptService) buildAncestors(parentID uint) (string, error) {
 		return "", errors.New("上级部门不存在")
 	}
 	return parent.Ancestors + "," + strconv.FormatUint(uint64(parentID), 10), nil
+}
+
+func ensureDeptParentAllowed(db *gorm.DB, actorID, parentID uint) error {
+	scope, err := ResolveDataScope(db, actorID)
+	if err != nil {
+		return err
+	}
+	if scope.All {
+		return nil
+	}
+	if parentID == 0 {
+		return ErrPrivilegeEscalation
+	}
+	return EnsureDeptInDataScope(db, actorID, &parentID)
 }

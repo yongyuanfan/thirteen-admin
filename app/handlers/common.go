@@ -32,6 +32,10 @@ func (e CommonHandler) Upload(c *gin.Context) {
 		return
 	}
 	defer f.Close()
+	if err := services.ReserveUpload(c.Request.Context(), runtime.Cache(), services.ContextUserID(c), file.Size); err != nil {
+		e.BadRequest(c, err.Error())
+		return
+	}
 	fileName, newFileName, urlPath, err := files.SaveUpload(file.Filename, file.Size, f)
 	if err != nil {
 		e.BadRequest(c, err.Error())

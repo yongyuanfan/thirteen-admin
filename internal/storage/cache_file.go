@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -64,16 +65,60 @@ func (c *fileCache) Get(_ context.Context, key string) (string, error) {
 func (c *fileCache) Set(_ context.Context, key, value string, ttl time.Duration) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.write(key, value, ttl, 0)
+}
 
-	entry := fileCacheEntry{Value: value}
-	if ttl > 0 {
+func (c *fileCache) SetNX(_ context.Context, key, value string, ttl time.Duration) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, err := c.readEntryUnlocked(key)
+	if err == nil && !c.expired(entry) {
+		return false, nil
+	}
+	if err := c.write(key, value, ttl, 0); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (c *fileCache) Add(_ context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var current int64
+	var expireAt int64
+	entry, err := c.readEntryUnlocked(key)
+	if err == nil && !c.expired(entry) {
+		current, _ = strconv.ParseInt(entry.Value, 10, 64)
+		expireAt = entry.ExpireAt
+	}
+	current += delta
+	if err := c.write(key, strconv.FormatInt(current, 10), ttl, expireAt); err != nil {
+		return 0, err
+	}
+	return current, nil
+}
+
+func (c *fileCache) write(key, value string, ttl time.Duration, keepExpireAt int64) error {
+	entry := fileCacheEntry{Value: value, ExpireAt: keepExpireAt}
+	if entry.ExpireAt == 0 && ttl > 0 {
 		entry.ExpireAt = time.Now().Add(ttl).Unix()
 	}
 	data, err := json.Marshal(entry)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(c.filePath(key), data, 0o644)
+	return os.WriteFile(c.filePath(key), data, 0o600)
+}
+
+func (c *fileCache) Ping(context.Context) error {
+	info, err := os.Stat(c.root)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("file cache path is not a directory")
+	}
+	return nil
 }
 
 func (c *fileCache) Del(_ context.Context, keys ...string) error {

@@ -37,7 +37,7 @@ func SecurityHeaders() gin.HandlerFunc {
 		header.Set("X-Frame-Options", "DENY")
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
-		if ctx.Request.TLS != nil || strings.EqualFold(ctx.GetHeader("X-Forwarded-Proto"), "https") {
+		if RequestIsHTTPS(ctx) {
 			header.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
 		ctx.Next()

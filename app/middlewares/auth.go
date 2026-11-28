@@ -105,6 +105,15 @@ func Auth() gin.HandlerFunc {
 			ctx.Abort()
 			return
 		}
+		if locked, err := services.ScreenLocked(ctx.Request.Context(), runtime.Cache(), claims.Sid); err != nil {
+			h.InternalError(ctx, err)
+			ctx.Abort()
+			return
+		} else if locked && !isScreenLockAllowedPath(ctx.Request.URL.Path) {
+			h.Fail(ctx, handler.CodeLocked, "屏幕已锁定，请先解锁")
+			ctx.Abort()
+			return
+		}
 
 		ctx.Set(ContextUserIDKey, claims.UserID)
 		ctx.Set(ContextUserNameKey, claims.UserName)
@@ -119,6 +128,14 @@ func isPasswordChangeAllowedPath(path string) bool {
 	switch path {
 	case "/getInfo", "/getRouters", "/unlockscreen", "/logout",
 		"/system/user/profile", "/system/user/profile/updatePwd":
+		return true
+	}
+	return false
+}
+
+func isScreenLockAllowedPath(path string) bool {
+	switch path {
+	case "/getInfo", "/getRouters", "/unlockscreen", "/logout", "/lockscreen":
 		return true
 	}
 	return false

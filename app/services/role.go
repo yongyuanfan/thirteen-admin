@@ -303,8 +303,8 @@ func (s *RoleService) SelectAuthUserAll(roleID uint, userIDs []uint, actorID uin
 }
 
 // DeptTree 数据权限部门树。
-func (s *RoleService) DeptTree(roleID uint) ([]map[string]any, []uint, error) {
-	depts, err := s.dept.TreeSelect()
+func (s *RoleService) DeptTree(roleID, actorID uint) ([]map[string]any, []uint, error) {
+	depts, err := s.dept.TreeSelect(actorID)
 	if err != nil {
 		return nil, nil, err
 	}

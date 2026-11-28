@@ -302,7 +302,7 @@ func (e RoleHandler) DeptTree(c *gin.Context) {
 	}
 	s.WithDeps()
 	roleID, _ := strconv.ParseUint(c.Param("roleId"), 10, 64)
-	depts, checked, err := s.DeptTree(uint(roleID))
+	depts, checked, err := s.DeptTree(uint(roleID), services.ContextUserID(c))
 	if err != nil {
 		e.InternalError(c, err)
 		return

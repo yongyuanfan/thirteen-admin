@@ -368,7 +368,7 @@ func (e UserHandler) DeptTree(c *gin.Context) {
 		e.InternalError(c, err)
 		return
 	}
-	data, err := svc.DeptTree()
+	data, err := svc.DeptTree(services.ContextUserID(c))
 	if err != nil {
 		e.InternalError(c, err)
 		return

@@ -34,7 +34,11 @@ func baseConfig(secret, password string) string {
       password: ` + password + `
       database: thirteen-admin
   cache:
-    driver: file
+    driver: redis
+    redis:
+      host: localhost
+      port: 6379
+      password: StrongRedisPass1!
 `
 }
 
@@ -60,5 +64,12 @@ func TestProductionConfigAcceptsStrongValues(t *testing.T) {
 	}
 	if len(GetApplication().JWT.Secret) != 40 {
 		t.Fatalf("env expansion failed: %q", GetApplication().JWT.Secret)
+	}
+}
+
+func TestProductionConfigRejectsFileCache(t *testing.T) {
+	content := strings.Replace(baseConfig(strings.Repeat("a", 32), "StrongDbPass1!"), "driver: redis", "driver: file", 1)
+	if err := Load(writeConfig(t, content)); err == nil {
+		t.Fatal("expected file cache to be rejected in production")
 	}
 }

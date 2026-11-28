@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"thirteen-admin/app/models"
+	"thirteen-admin/internal/utils/pathx"
 
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -144,4 +147,17 @@ func RotateDefaultAdminPasswordIfNeeded(db *gorm.DB) (bool, string, error) {
 		return false, "", err
 	}
 	return true, password, nil
+}
+
+// PublishInitialPassword 把一次性管理员密码写到 0600 文件，避免进入通用日志。
+func PublishInitialPassword(password string) (string, error) {
+	dir := filepath.Join(pathx.ResolveProjectRoot(), "runtime", "secrets")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create secret dir: %w", err)
+	}
+	path := filepath.Join(dir, "initial-admin-password.txt")
+	if err := os.WriteFile(path, []byte(password+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("write initial password: %w", err)
+	}
+	return path, nil
 }

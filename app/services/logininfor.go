@@ -3,7 +3,7 @@ package services
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strings"
 
 	"thirteen-admin/app/models"
 	"thirteen-admin/internal/base/service"
@@ -41,10 +41,17 @@ func (s *LogininforService) buildQuery(ctx *gin.Context) *gorm.DB {
 	return ApplyTimeRange(q, ctx, "login_time")
 }
 
+func (s *LogininforService) scoped(ctx *gin.Context) (*gorm.DB, error) {
+	return ApplyUserNameScope(s.DB, s.buildQuery(ctx), ContextUserID(ctx), "user_name")
+}
+
 // List 分页查询登录日志。
 func (s *LogininforService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 	page := ParsePage(ctx)
-	q := s.buildQuery(ctx)
+	q, err := s.scoped(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
@@ -62,11 +69,15 @@ func (s *LogininforService) List(ctx *gin.Context) (int64, []map[string]any, err
 }
 
 // Delete 删除登录日志。
-func (s *LogininforService) Delete(ids []uint) error {
+func (s *LogininforService) Delete(ctx *gin.Context, ids []uint) error {
 	if len(ids) == 0 {
 		return errors.New("请选择要删除的数据")
 	}
-	return s.DB.Where("id IN ?", ids).Delete(&models.Logininfor{}).Error
+	q, err := s.scoped(ctx)
+	if err != nil {
+		return err
+	}
+	return q.Where("id IN ?", ids).Delete(&models.Logininfor{}).Error
 }
 
 // Unlock 解锁登录失败锁定的账号。
@@ -77,12 +88,22 @@ func (s *LogininforService) Unlock(ctx context.Context, userName string) error {
 	if s.cache == nil {
 		return nil
 	}
-	return s.cache.Del(ctx, loginLockKey(userName), loginFailKeyPref+userName)
+	if err := storage.DelMatch(ctx, s.cache, loginLockKeyPref+userName+"|*"); err != nil {
+		return err
+	}
+	if err := storage.DelMatch(ctx, s.cache, loginFailKeyPref+userName+"|*"); err != nil {
+		return err
+	}
+	return s.cache.Del(ctx, loginLockKeyPref+userName, loginFailKeyPref+userName)
 }
 
 // Clean 清空登录日志。
-func (s *LogininforService) Clean() error {
-	return s.DB.Where("1 = 1").Delete(&models.Logininfor{}).Error
+func (s *LogininforService) Clean(ctx *gin.Context) error {
+	q, err := s.scoped(ctx)
+	if err != nil {
+		return err
+	}
+	return q.Delete(&models.Logininfor{}).Error
 }
 
 // Export 导出登录日志 CSV 行。
@@ -106,6 +127,18 @@ func (s *LogininforService) Export(ctx *gin.Context) ([][]string, error) {
 	return out, nil
 }
 
-func loginLockKey(userName string) string {
-	return fmt.Sprintf("%s%s", loginLockKeyPref, userName)
+func loginLockKey(userName, ip string) string {
+	return loginLockKeyPref + userName + "|" + loginIPKey(ip)
+}
+
+func loginFailKey(userName, ip string) string {
+	return loginFailKeyPref + userName + "|" + loginIPKey(ip)
+}
+
+func loginIPKey(ip string) string {
+	ip = strings.TrimSpace(ip)
+	if ip == "" {
+		return "unknown"
+	}
+	return ip
 }

@@ -40,7 +40,7 @@ func (e DeptHandler) ListExclude(c *gin.Context) {
 		return
 	}
 	id, _ := strconv.ParseUint(c.Param("deptId"), 10, 64)
-	rows, err := s.ListExclude(uint(id))
+	rows, err := s.ListExclude(services.ContextUserID(c), uint(id))
 	if err != nil {
 		e.InternalError(c, err)
 		return
@@ -56,10 +56,14 @@ func (e DeptHandler) Get(c *gin.Context) {
 		return
 	}
 	id, _ := strconv.ParseUint(c.Param("deptId"), 10, 64)
-	data, err := s.Get(uint(id))
+	data, err := s.Get(services.ContextUserID(c), uint(id))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			e.NotFound(c, "部门不存在")
+			return
+		}
+		if errors.Is(err, services.ErrPrivilegeEscalation) {
+			e.Forbidden(c, "没有权限，请联系管理员授权")
 			return
 		}
 		e.InternalError(c, err)
@@ -103,7 +107,7 @@ func (e DeptHandler) Add(c *gin.Context) {
 	if dept.Status == "" {
 		dept.Status = "0"
 	}
-	if err := s.Add(dept, services.ContextUserName(c)); err != nil {
+	if err := s.Add(dept, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -132,7 +136,7 @@ func (e DeptHandler) Edit(c *gin.Context) {
 		Status:   req.Status,
 	}
 	dept.ID = req.DeptID
-	if err := s.Edit(dept, services.ContextUserName(c)); err != nil {
+	if err := s.Edit(dept, services.ContextUserName(c), services.ContextUserID(c)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -156,7 +160,7 @@ func (e DeptHandler) UpdateSort(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.UpdateSort(req.DeptIDs, req.OrderNums); err != nil {
+	if err := s.UpdateSort(services.ContextUserID(c), req.DeptIDs, req.OrderNums); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -171,7 +175,7 @@ func (e DeptHandler) Delete(c *gin.Context) {
 		return
 	}
 	id, _ := strconv.ParseUint(c.Param("deptId"), 10, 64)
-	if err := s.Delete(uint(id)); err != nil {
+	if err := s.Delete(services.ContextUserID(c), uint(id)); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}

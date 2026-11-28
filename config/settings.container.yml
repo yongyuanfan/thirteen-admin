@@ -5,6 +5,7 @@ application:
     enabled: true
     host: 0.0.0.0
     port: 8080
+    trusted_proxies: []
   jwt:
     secret: ${JWT_SECRET}
     expires_in: 1800
@@ -17,11 +18,11 @@ application:
     file_path: runtime/logs/thirteen-admin.log
   database:
     driver: mysql
-    auto_migrate: true
+    auto_migrate: false
     mysql:
       host: mysql-server
       port: 3306
-      user: root
+      user: ${MYSQL_USER}
       password: ${MYSQL_PASSWORD}
       database: thirteen-admin
       charset: utf8mb4

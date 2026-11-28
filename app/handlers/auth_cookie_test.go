@@ -31,10 +31,18 @@ func TestRefreshTokenFromRequestFallsBackToCookie(t *testing.T) {
 	c.Request = httptest.NewRequest("POST", "/refresh", nil)
 	c.Request.AddCookie(&http.Cookie{Name: refreshCookieName, Value: "from-cookie"})
 
-	if got := refreshTokenFromRequest(c, ""); got != "from-cookie" {
-		t.Fatalf("expected cookie fallback, got %q", got)
+	if got := refreshTokenFromRequest(c); got != "from-cookie" {
+		t.Fatalf("expected cookie token, got %q", got)
 	}
-	if got := refreshTokenFromRequest(c, "from-body"); got != "from-body" {
-		t.Fatalf("expected body precedence, got %q", got)
+}
+
+func TestRefreshTokenFromRequestIgnoresBody(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest("POST", "/refresh", strings.NewReader(`{"refreshToken":"from-body"}`))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Request.AddCookie(&http.Cookie{Name: refreshCookieName, Value: "from-cookie"})
+	if got := refreshTokenFromRequest(c); got != "from-cookie" {
+		t.Fatalf("body token must be ignored, got %q", got)
 	}
 }

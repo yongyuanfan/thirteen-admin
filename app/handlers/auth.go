@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	"time"
+
+	"thirteen-admin/app/middlewares"
 	"thirteen-admin/app/runtime"
 	"thirteen-admin/app/services"
 	"thirteen-admin/internal/base/handler"
@@ -35,14 +38,6 @@ type unlockReq struct {
 	Password string `json:"password"`
 }
 
-type refreshReq struct {
-	RefreshToken string `json:"refreshToken"`
-}
-
-type logoutReq struct {
-	RefreshToken string `json:"refreshToken"`
-}
-
 const refreshCookieName = "thirteen_refresh"
 
 func (e *AuthHandler) authService(c *gin.Context) (*services.AuthService, error) {
@@ -53,21 +48,16 @@ func (e *AuthHandler) authService(c *gin.Context) (*services.AuthService, error)
 }
 
 func setRefreshCookie(c *gin.Context, token string, maxAge int) {
-	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie(refreshCookieName, token, maxAge, "/", "", secure, true)
+	c.SetCookie(refreshCookieName, token, maxAge, "/", "", middlewares.RequestIsHTTPS(c), true)
 }
 
 func clearRefreshCookie(c *gin.Context) {
-	secure := c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
 	c.SetSameSite(http.SameSiteStrictMode)
-	c.SetCookie(refreshCookieName, "", -1, "/", "", secure, true)
+	c.SetCookie(refreshCookieName, "", -1, "/", "", middlewares.RequestIsHTTPS(c), true)
 }
 
-func refreshTokenFromRequest(c *gin.Context, bodyToken string) string {
-	if token := strings.TrimSpace(bodyToken); token != "" {
-		return token
-	}
+func refreshTokenFromRequest(c *gin.Context) string {
 	token, _ := c.Cookie(refreshCookieName)
 	return strings.TrimSpace(token)
 }
@@ -119,9 +109,7 @@ func (e AuthHandler) Refresh(c *gin.Context) {
 		e.InternalError(c, err)
 		return
 	}
-	var req refreshReq
-	_ = c.ShouldBindJSON(&req)
-	refreshToken := refreshTokenFromRequest(c, req.RefreshToken)
+	refreshToken := refreshTokenFromRequest(c)
 	if refreshToken == "" {
 		e.Unauthorized(c, "登录状态已过期")
 		return
@@ -204,26 +192,37 @@ func (e AuthHandler) GetInfo(c *gin.Context) {
 	})
 }
 
-// Logout POST /logout（可选鉴权：Bearer access 或 body.refreshToken）
+// Logout POST /logout（Bearer access 或 HttpOnly refresh cookie）
 func (e AuthHandler) Logout(c *gin.Context) {
 	s, err := e.authService(c)
 	if err != nil {
 		e.InternalError(c, err)
 		return
 	}
-	var req logoutReq
-	_ = c.ShouldBindJSON(&req)
-
 	accessToken := ""
 	header := c.GetHeader("Authorization")
 	const prefix = "Bearer "
 	if strings.HasPrefix(header, prefix) {
 		accessToken = strings.TrimSpace(strings.TrimPrefix(header, prefix))
 	}
-	refreshToken := refreshTokenFromRequest(c, req.RefreshToken)
+	refreshToken := refreshTokenFromRequest(c)
 	_ = s.Logout(c, accessToken, refreshToken)
 	clearRefreshCookie(c)
 	e.SuccessMsg(c, "退出成功")
+}
+
+// LockScreen POST /lockscreen
+func (e AuthHandler) LockScreen(c *gin.Context) {
+	sid := c.GetString(middlewares.ContextSidKey)
+	ttl := 7 * 24 * time.Hour
+	if jwtManager := runtime.JWT(); jwtManager != nil {
+		ttl = jwtManager.RefreshTTL()
+	}
+	if err := services.SetScreenLock(c.Request.Context(), runtime.Cache(), sid, ttl); err != nil {
+		e.InternalError(c, err)
+		return
+	}
+	e.SuccessMsg(c, "锁屏成功")
 }
 
 // UnlockScreen POST /unlockscreen
@@ -242,6 +241,7 @@ func (e AuthHandler) UnlockScreen(c *gin.Context) {
 		e.Fail(c, handler.CodeError, "密码错误")
 		return
 	}
+	_ = services.ClearScreenLock(c.Request.Context(), runtime.Cache(), c.GetString(middlewares.ContextSidKey))
 	e.SuccessMsg(c, "解锁成功")
 }
 

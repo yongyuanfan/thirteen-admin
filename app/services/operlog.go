@@ -40,10 +40,17 @@ func (s *OperLogService) buildQuery(ctx *gin.Context) *gorm.DB {
 	return ApplyTimeRange(q, ctx, "oper_time")
 }
 
+func (s *OperLogService) scoped(ctx *gin.Context) (*gorm.DB, error) {
+	return ApplyUserNameScope(s.DB, s.buildQuery(ctx), ContextUserID(ctx), "oper_name")
+}
+
 // List 分页查询操作日志。
 func (s *OperLogService) List(ctx *gin.Context) (int64, []map[string]any, error) {
 	page := ParsePage(ctx)
-	q := s.buildQuery(ctx)
+	q, err := s.scoped(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {
 		return 0, nil, err
@@ -61,16 +68,24 @@ func (s *OperLogService) List(ctx *gin.Context) (int64, []map[string]any, error)
 }
 
 // Delete 删除操作日志。
-func (s *OperLogService) Delete(ids []uint) error {
+func (s *OperLogService) Delete(ctx *gin.Context, ids []uint) error {
 	if len(ids) == 0 {
 		return errors.New("请选择要删除的数据")
 	}
-	return s.DB.Where("id IN ?", ids).Delete(&models.OperLog{}).Error
+	q, err := s.scoped(ctx)
+	if err != nil {
+		return err
+	}
+	return q.Where("id IN ?", ids).Delete(&models.OperLog{}).Error
 }
 
-// Clean 清空操作日志。
-func (s *OperLogService) Clean() error {
-	return s.DB.Where("1 = 1").Delete(&models.OperLog{}).Error
+// Clean 清空当前数据范围内的操作日志。
+func (s *OperLogService) Clean(ctx *gin.Context) error {
+	q, err := s.scoped(ctx)
+	if err != nil {
+		return err
+	}
+	return q.Delete(&models.OperLog{}).Error
 }
 
 // Export 导出操作日志 CSV 行。

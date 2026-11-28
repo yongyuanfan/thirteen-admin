@@ -19,6 +19,8 @@ const (
 	CodeUnauthorized = 401
 	CodeForbidden    = 403
 	CodeWarn         = 601
+	CodeLocked       = 602
+	CodeTooMany      = 429
 	CodeError        = 500
 )
 

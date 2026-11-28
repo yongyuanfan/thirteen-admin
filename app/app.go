@@ -3,8 +3,8 @@ package app
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 
+	"thirteen-admin/app/handlers"
 	"thirteen-admin/app/middlewares"
 	"thirteen-admin/app/router"
 	"thirteen-admin/app/runtime"
@@ -12,7 +12,6 @@ import (
 	"thirteen-admin/app/services"
 	"thirteen-admin/internal/config"
 	"thirteen-admin/internal/storage"
-	"thirteen-admin/internal/utils/pathx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -38,19 +37,30 @@ func Bootstrap(engine *gin.Engine) error {
 		if err != nil {
 			return fmt.Errorf("seed: %w", err)
 		}
+		if err := seeds.AutoMigrate(db); err != nil {
+			return fmt.Errorf("migrate after seed: %w", err)
+		}
 		if seeded {
 			initialPassword, err := services.RotateInitialAdminPassword(db)
 			if err != nil {
 				return fmt.Errorf("rotate initial admin password: %w", err)
 			}
-			fmt.Printf("[bootstrap] initial admin account: admin / %s (change it on first login)\n", initialPassword)
+			secretPath, err := services.PublishInitialPassword(initialPassword)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("[bootstrap] initial admin password written to %s (change it on first login)\n", secretPath)
 		} else {
 			rotated, initialPassword, err := services.RotateDefaultAdminPasswordIfNeeded(db)
 			if err != nil {
 				return fmt.Errorf("rotate default admin password: %w", err)
 			}
 			if rotated {
-				fmt.Printf("[bootstrap] default admin password rotated: admin / %s (change it on first login)\n", initialPassword)
+				secretPath, err := services.PublishInitialPassword(initialPassword)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("[bootstrap] default admin password rotated, written to %s (change it on first login)\n", secretPath)
 			}
 		}
 		if err := seeds.CleanupObsolete(db); err != nil {
@@ -66,13 +76,17 @@ func Bootstrap(engine *gin.Engine) error {
 	runtime.SetCaptcha(services.NewCaptchaService(cache, services.CaptchaEnabledFromDB(db)))
 	runtime.SetFile(services.NewFileService())
 
-	jobScheduler := services.NewJobScheduler(db)
+	jobScheduler := services.NewJobScheduler(db, cache)
 	if err := jobScheduler.Start(); err != nil {
 		return fmt.Errorf("job scheduler: %w", err)
 	}
 	runtime.SetScheduler(jobScheduler)
 
-	profileRoot := filepath.Join(pathx.ResolveProjectRoot(), "profile")
+	if err := engine.SetTrustedProxies(appConfig.HTTP.TrustedProxies); err != nil {
+		return fmt.Errorf("trusted proxies: %w", err)
+	}
+	middlewares.SetTrustedProxyNets(appConfig.HTTP.TrustedProxies)
+
 	engine.Use(
 		middlewares.RequestID(),
 		middlewares.SecurityHeaders(),
@@ -81,7 +95,7 @@ func Bootstrap(engine *gin.Engine) error {
 		middlewares.WithDB(),
 		middlewares.OperLog(),
 	)
-	engine.Static("/profile", profileRoot)
+	engine.GET("/profile/*filepath", middlewares.SessionPresent(), handlers.ServeProfile)
 
 	router.InitRouter(engine)
 	return nil

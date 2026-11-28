@@ -45,19 +45,30 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("seed: %w", err)
 	}
+	if err := seeds.AutoMigrate(db); err != nil {
+		return fmt.Errorf("migrate after seed: %w", err)
+	}
 	if seeded {
 		password, err := services.RotateInitialAdminPassword(db)
 		if err != nil {
 			return err
 		}
-		fmt.Printf("[migrate] initial admin account: admin / %s (change it on first login)\n", password)
+		secretPath, err := services.PublishInitialPassword(password)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("[migrate] initial admin password written to %s (change it on first login)\n", secretPath)
 	} else {
 		rotated, password, err := services.RotateDefaultAdminPasswordIfNeeded(db)
 		if err != nil {
 			return err
 		}
 		if rotated {
-			fmt.Printf("[migrate] default admin password rotated: admin / %s (change it on first login)\n", password)
+			secretPath, err := services.PublishInitialPassword(password)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("[migrate] default admin password rotated, written to %s (change it on first login)\n", secretPath)
 		}
 	}
 	fmt.Println("[migrate] done")

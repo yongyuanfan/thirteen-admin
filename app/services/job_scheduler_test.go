@@ -1,6 +1,11 @@
 package services
 
-import "testing"
+import (
+	"testing"
+
+	"thirteen-admin/app/models"
+	"thirteen-admin/internal/base/model"
+)
 
 func TestNormalizeCron(t *testing.T) {
 	cases := map[string]string{
@@ -37,5 +42,16 @@ func TestJobTaskRegistry(t *testing.T) {
 	}
 	if len(JobTaskNames()) == 0 {
 		t.Fatal("task registry should not be empty")
+	}
+}
+
+func TestJobSignatureChangesWhenCronChanges(t *testing.T) {
+	base := []models.Job{{BaseModel: model.BaseModel{ID: 1}, CronExpression: "0 0 3 * * *", InvokeTarget: "heartbeat", Status: "0"}}
+	changed := []models.Job{{BaseModel: model.BaseModel{ID: 1}, CronExpression: "0 0 4 * * *", InvokeTarget: "heartbeat", Status: "0"}}
+	if jobSignature(base) == jobSignature(changed) {
+		t.Fatal("cron change must change signature")
+	}
+	if jobSignature(base) != jobSignature(base) {
+		t.Fatal("signature must be stable")
 	}
 }

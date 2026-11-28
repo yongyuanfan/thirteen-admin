@@ -56,6 +56,9 @@ func applyDefaults(app *Application) {
 	if strings.TrimSpace(app.Cache.File.Path) == "" {
 		app.Cache.File.Path = "runtime/cache"
 	}
+	if app.HTTP.TrustedProxies == nil {
+		app.HTTP.TrustedProxies = []string{}
+	}
 	if strings.TrimSpace(app.Database.MySQL.Charset) == "" {
 		app.Database.MySQL.Charset = "utf8mb4"
 	}
@@ -95,6 +98,18 @@ func applyEnvOverrides(app *Application) {
 	setString("REDIS_HOST", &app.Cache.Redis.Host)
 	setInt("REDIS_PORT", &app.Cache.Redis.Port)
 	setString("REDIS_PASSWORD", &app.Cache.Redis.Password)
+	setString("CACHE_DRIVER", &app.Cache.Driver)
+	if v := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); v != "" {
+		parts := strings.Split(v, ",")
+		proxies := make([]string, 0, len(parts))
+		for _, part := range parts {
+			part = strings.TrimSpace(part)
+			if part != "" {
+				proxies = append(proxies, part)
+			}
+		}
+		app.HTTP.TrustedProxies = proxies
+	}
 }
 
 // validate 校验生产环境的关键配置，避免默认密钥/弱口令上线。
@@ -118,6 +133,13 @@ func validate(app *Application) error {
 	}
 	if dbPassword == "" || dbPassword == "123456" {
 		return fmt.Errorf("生产环境数据库密码不能为空或使用默认值")
+	}
+	if !strings.EqualFold(app.Cache.Driver, "redis") {
+		return fmt.Errorf("生产环境缓存必须使用 redis，不能使用 %s", app.Cache.Driver)
+	}
+	redisPassword := strings.TrimSpace(app.Cache.Redis.Password)
+	if redisPassword == "" || redisPassword == "123456" {
+		return fmt.Errorf("生产环境 Redis 密码不能为空或使用默认值")
 	}
 	return nil
 }

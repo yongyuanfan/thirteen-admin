@@ -147,10 +147,100 @@ func EnsureDeptInDataScope(db *gorm.DB, actorID uint, deptID *uint) error {
 		return nil
 	}
 	if scope.SelfOnly {
+		var own *uint
+		if err := db.Table("sys_user").Select("dept_id").Where("id = ?", actorID).Scan(&own).Error; err != nil {
+			return err
+		}
+		if own != nil && deptID != nil && *own == *deptID {
+			return nil
+		}
 		return ErrPrivilegeEscalation
 	}
 	for _, id := range scope.DeptIDs {
 		if id == *deptID {
+			return nil
+		}
+	}
+	return ErrPrivilegeEscalation
+}
+
+// ApplyDeptScope 按数据范围限制部门查询。
+func ApplyDeptScope(db *gorm.DB, q *gorm.DB, actorID uint) (*gorm.DB, error) {
+	scope, err := ResolveDataScope(db, actorID)
+	if err != nil {
+		return q, err
+	}
+	if scope.All {
+		return q, nil
+	}
+	if scope.SelfOnly {
+		var own *uint
+		if err := db.Table("sys_user").Select("dept_id").Where("id = ?", actorID).Scan(&own).Error; err != nil {
+			return q, err
+		}
+		if own == nil || *own == 0 {
+			return q.Where("1 = 0"), nil
+		}
+		return q.Where("id = ?", *own), nil
+	}
+	if len(scope.DeptIDs) == 0 {
+		return q.Where("1 = 0"), nil
+	}
+	return q.Where("id IN ?", scope.DeptIDs), nil
+}
+
+// VisibleUserNames 返回当前用户可见的用户名。all 为 true 时不做过滤。
+func VisibleUserNames(db *gorm.DB, actorID uint) (all bool, names []string, err error) {
+	scope, err := ResolveDataScope(db, actorID)
+	if err != nil {
+		return false, nil, err
+	}
+	if scope.All {
+		return true, nil, nil
+	}
+	if scope.SelfOnly {
+		var name string
+		if err := db.Table("sys_user").Select("user_name").Where("id = ?", actorID).Scan(&name).Error; err != nil {
+			return false, nil, err
+		}
+		if name == "" {
+			return false, nil, nil
+		}
+		return false, []string{name}, nil
+	}
+	if len(scope.DeptIDs) == 0 {
+		return false, nil, nil
+	}
+	err = db.Table("sys_user").Where("del_flag = ? AND dept_id IN ?", "0", scope.DeptIDs).Pluck("user_name", &names).Error
+	return false, names, err
+}
+
+// ApplyUserNameScope 按数据范围限制用户名列。column 只能是调用方传入的常量。
+func ApplyUserNameScope(db *gorm.DB, q *gorm.DB, actorID uint, column string) (*gorm.DB, error) {
+	all, names, err := VisibleUserNames(db, actorID)
+	if err != nil {
+		return q, err
+	}
+	if all {
+		return q, nil
+	}
+	if len(names) == 0 {
+		return q.Where("1 = 0"), nil
+	}
+	return q.Where(column+" IN ?", names), nil
+}
+
+// EnsureUserNameInScope 校验目标用户名是否在数据范围内。
+func EnsureUserNameInScope(db *gorm.DB, actorID uint, userName string) error {
+	all, names, err := VisibleUserNames(db, actorID)
+	if err != nil {
+		return err
+	}
+	if all {
+		return nil
+	}
+	for _, name := range names {
+		if name == userName {
 			return nil
 		}
 	}

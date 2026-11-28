@@ -44,6 +44,27 @@ func (c *redisCache) Set(ctx context.Context, key, value string, ttl time.Durati
 	return c.client.Set(ctx, key, value, ttl).Err()
 }
 
+func (c *redisCache) SetNX(ctx context.Context, key, value string, ttl time.Duration) (bool, error) {
+	return c.client.SetNX(ctx, key, value, ttl).Result()
+}
+
+func (c *redisCache) Add(ctx context.Context, key string, delta int64, ttl time.Duration) (int64, error) {
+	n, err := c.client.IncrBy(ctx, key, delta).Result()
+	if err != nil {
+		return 0, err
+	}
+	if n == delta && ttl > 0 {
+		if err := c.client.Expire(ctx, key, ttl).Err(); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+func (c *redisCache) Ping(ctx context.Context) error {
+	return c.client.Ping(ctx).Err()
+}
+
 func (c *redisCache) Del(ctx context.Context, keys ...string) error {
 	if len(keys) == 0 {
 		return nil

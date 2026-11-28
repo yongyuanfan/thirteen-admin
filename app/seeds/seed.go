@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"thirteen-admin/app/models"
@@ -11,6 +12,8 @@ import (
 
 	"gorm.io/gorm"
 )
+
+var safeTableName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 // CleanupObsolete 清理已废弃的菜单与关联（幂等）。
 func CleanupObsolete(db *gorm.DB) error {
@@ -34,20 +37,29 @@ func CleanupObsolete(db *gorm.DB) error {
 
 // SeedIfEmpty 当数据库为空时执行 thirteen-admin.sql 初始化；返回是否执行了种子。
 // 为避免清空已有数据，只要任一核心业务表非空就拒绝自动种子。
+// AutoMigrate 会按模型字段顺序建表，与 SQL 里的按位 INSERT 不一致，因此空库先删表，让种子脚本自己建表。
 func SeedIfEmpty(db *gorm.DB) (bool, error) {
-	var count int64
-	if err := db.Model(&models.User{}).Count(&count).Error; err != nil {
-		return false, fmt.Errorf("count users: %w", err)
-	}
-	if count > 0 {
-		return false, nil
-	}
-	for _, table := range []string{"sys_dept", "sys_role", "sys_menu", "sys_post", "sys_config", "sys_dict_type", "sys_dict_data"} {
-		if err := db.Table(table).Count(&count).Error; err != nil {
-			return false, fmt.Errorf("count %s: %w", table, err)
+	if db.Migrator().HasTable(&models.User{}) {
+		var count int64
+		if err := db.Model(&models.User{}).Count(&count).Error; err != nil {
+			return false, fmt.Errorf("count users: %w", err)
 		}
 		if count > 0 {
-			return false, fmt.Errorf("数据库已部分初始化（%s 非空），拒绝执行种子以避免覆盖数据", table)
+			return false, nil
+		}
+		for _, table := range []string{"sys_dept", "sys_role", "sys_menu", "sys_post", "sys_config", "sys_dict_type", "sys_dict_data"} {
+			if !db.Migrator().HasTable(table) {
+				continue
+			}
+			if err := db.Table(table).Count(&count).Error; err != nil {
+				return false, fmt.Errorf("count %s: %w", table, err)
+			}
+			if count > 0 {
+				return false, fmt.Errorf("数据库已部分初始化（%s 非空），拒绝执行种子以避免覆盖数据", table)
+			}
+		}
+		if err := dropAllTables(db); err != nil {
+			return false, err
 		}
 	}
 	sqlPath, err := locateSeedSQL()
@@ -74,6 +86,31 @@ func SeedIfEmpty(db *gorm.DB) (bool, error) {
 		return false, err
 	}
 	return true, nil
+}
+
+func dropAllTables(db *gorm.DB) error {
+	var tables []string
+	if err := db.Raw("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'").Scan(&tables).Error; err != nil {
+		return fmt.Errorf("list tables: %w", err)
+	}
+	if len(tables) == 0 {
+		return nil
+	}
+	if err := db.Exec("SET FOREIGN_KEY_CHECKS = 0").Error; err != nil {
+		return err
+	}
+	for _, table := range tables {
+		if !safeTableName.MatchString(table) {
+			return fmt.Errorf("refuse to drop unexpected table %q", table)
+		}
+		if err := db.Exec("DROP TABLE IF EXISTS `" + table + "`").Error; err != nil {
+			return fmt.Errorf("drop %s: %w", table, err)
+		}
+	}
+	if err := db.Exec("SET FOREIGN_KEY_CHECKS = 1").Error; err != nil {
+		return err
+	}
+	return nil
 }
 
 func locateSeedSQL() (string, error) {

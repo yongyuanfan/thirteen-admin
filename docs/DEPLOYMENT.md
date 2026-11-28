@@ -13,19 +13,22 @@ MYSQL_PASSWORD=...                     # 不能为空或 123456
 MYSQL_DATABASE=thirteen-admin
 REDIS_HOST=...
 REDIS_PORT=6379
-REDIS_PASSWORD=...
+REDIS_PASSWORD=...                   # 生产缓存必须是 Redis，且密码不能为空或 123456
 CORS_ALLOWED_ORIGINS=https://admin.example.com
+TRUSTED_PROXIES=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 ```
 
 `config/settings.yml` 中仍保留非敏感的主机/库名，可用上面的环境变量覆盖。任何密钥都不要提交到仓库。
 
 ## 2. 首次启动
 
-- 数据库为空时，服务会执行 `docs/thirteen-admin.sql` 初始化，并生成随机 `admin` 密码，**仅打印一次到 stdout/容器日志**：
+- 数据库为空时，服务或 `migrate` 会执行初始化，并把随机 `admin` 密码写入权限为 `0600` 的文件，标准输出只打印路径：
 
 ```text
-[bootstrap] initial admin account: admin / <随机密码> (change it on first login)
+[bootstrap] initial admin password written to runtime/secrets/initial-admin-password.txt (change it on first login)
 ```
+
+读取后应立即修改密码，并删除或限制该文件。不要把密码写进通用日志。
 
 - 首次登录后必须修改密码；在修改前，除 `getInfo/getRouters/profile/updatePwd` 外的 API 会返回 `601`。
 - 种子 SQL 为幂等语句；只要核心表非空就会拒绝自动种子，避免覆盖数据。
@@ -33,13 +36,13 @@ CORS_ALLOWED_ORIGINS=https://admin.example.com
 
 ## 3. 迁移
 
-`database.auto_migrate` 默认 `true`，启动时执行 `AutoMigrate` 与种子（兼容旧部署）。生产建议：
+`database.auto_migrate` 在生产配置中默认为 `false`。发版前显式迁移：
 
 ```bash
 # 部署前显式迁移（可重复执行，种子只在空库执行）
 /app/thirteen-admin-server migrate -c /app/config/settings.yml
 
-# 迁移完成后把 settings.yml 的 database.auto_migrate 设为 false，再启动服务
+# 迁移完成后直接启动服务。不要在生产配置里重新打开 auto_migrate。
 ```
 
 发版前请备份数据库，在预发确认 DDL；大表变更使用 gh-ost/pt-osc。后续版本建议接入 golang-migrate/atlas，逐步替换 AutoMigrate。
@@ -50,10 +53,10 @@ CORS_ALLOWED_ORIGINS=https://admin.example.com
 JWT_SECRET=... MYSQL_PASSWORD=... docker compose up -d
 ```
 
-- 健康检查：`GET /healthz`（检查 DB 连通性）与容器内 `thirteen-admin-server healthcheck`。
-- 优雅退出：监听 `SIGINT/SIGTERM`，停止 HTTP 与定时任务。
-- 上传目录 `profile/` 与日志 `runtime/logs/` 需要持久化卷；建议把 `profile` 放对象存储/独立域名。
-- 生产必须由网关终止 TLS，并把 `/prod-api/` 去前缀转发到 8080，`/profile/` 直接转发。
+- 健康检查：`GET /healthz` 同时检查数据库和缓存。
+- 后端端口不要发布到公网。`docker-compose.yml` 只 `expose` 8080，由网关容器访问。
+- 网关终止 TLS，并把 `X-Forwarded-Proto` 传给后端。`TRUSTED_PROXIES` 只填写网关所在网段，否则转发头会被忽略，refresh cookie 不会带 `Secure`。
+- 上传目录 `profile/`、日志 `runtime/logs/`、一次性密码文件 `runtime/secrets/` 需要受控卷。`/profile` 必须登录后才能读取。
 
 ## 5. 安全基线
 

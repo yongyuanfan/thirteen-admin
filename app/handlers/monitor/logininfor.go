@@ -47,7 +47,7 @@ func (e LogininforHandler) Delete(c *gin.Context) {
 		e.BadRequest(c, "参数错误")
 		return
 	}
-	if err := s.Delete(ids); err != nil {
+	if err := s.Delete(c, ids); err != nil {
 		e.Fail(c, handler.CodeError, err.Error())
 		return
 	}
@@ -76,7 +76,7 @@ func (e LogininforHandler) Clean(c *gin.Context) {
 		e.InternalError(c, err)
 		return
 	}
-	if err := s.Clean(); err != nil {
+	if err := s.Clean(c); err != nil {
 		e.InternalError(c, err)
 		return
 	}

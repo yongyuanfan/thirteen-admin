@@ -435,8 +435,8 @@ func (s *UserService) SaveAuthRole(userID uint, roleIDs []uint, actorID uint) er
 }
 
 // DeptTree 部门树。
-func (s *UserService) DeptTree() ([]map[string]any, error) {
-	return s.dept.TreeSelect()
+func (s *UserService) DeptTree(actorID uint) ([]map[string]any, error) {
+	return s.dept.TreeSelect(actorID)
 }
 
 // Export 导出用户。
