@@ -25,9 +25,6 @@ func TestGetRoutersKeepsNullComponentDirectories(t *testing.T) {
     port: 8080
   jwt:
     secret: test-secret-for-router-test
-  features:
-    code_gen_enabled: false
-    swagger_enabled: false
 `), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -56,11 +53,8 @@ func TestGetRoutersKeepsNullComponentDirectories(t *testing.T) {
 	if err := db.Create(&models.UserRole{UserID: user.ID, RoleID: role.ID}).Error; err != nil {
 		t.Fatal(err)
 	}
-	// 目录菜单的 component 是 NULL；过滤代码生成菜单时不能因三值逻辑把目录排除。
+	// 目录菜单的 component 是 NULL，不能被 SQL 三值逻辑过滤掉。
 	if err := db.Exec("INSERT INTO sys_menu (menu_name, parent_id, menu_type, status, component) VALUES ('系统管理', 0, 'M', '0', NULL)").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("INSERT INTO sys_menu (menu_name, parent_id, menu_type, status, path, component) VALUES ('代码生成', 0, 'C', '0', 'gen', 'tool/gen/index')").Error; err != nil {
 		t.Fatal(err)
 	}
 	svc := &AuthService{Service: service.New(db)}
@@ -71,8 +65,5 @@ func TestGetRoutersKeepsNullComponentDirectories(t *testing.T) {
 	encoded, _ := json.Marshal(data)
 	if !strings.Contains(string(encoded), "系统管理") {
 		t.Fatalf("NULL-component directory was filtered out: %s", encoded)
-	}
-	if strings.Contains(string(encoded), "代码生成") {
-		t.Fatalf("disabled codegen menu leaked: %s", encoded)
 	}
 }

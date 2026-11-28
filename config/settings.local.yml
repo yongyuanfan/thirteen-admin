@@ -40,6 +40,3 @@ application:
       port: 6379
       password: 123456
       db: 0
-  features:
-    code_gen_enabled: true
-    swagger_enabled: false

@@ -182,19 +182,3 @@
 | DELETE | `/monitor/cache/clearCacheKey/{cacheKey}` | ✓ |
 | DELETE | `/monitor/cache/clearCacheAll` | ✓ |
 | GET | `/monitor/server` | ✓ |
-
-## 代码生成
-
-| Method | Path | Auth |
-|--------|------|------|
-| GET | `/tool/gen/list` | ✓ |
-| GET | `/tool/gen/db/list` | ✓ |
-| GET | `/tool/gen/{tableId}` | ✓ |
-| PUT | `/tool/gen` | ✓ |
-| POST | `/tool/gen/importTable` | ✓ |
-| POST | `/tool/gen/createTable` | ✓ |
-| GET | `/tool/gen/preview/{tableId}` | ✓ |
-| DELETE | `/tool/gen/{tableId}` | ✓ |
-| GET | `/tool/gen/genCode/{tableName}` | ✓ |
-| GET | `/tool/gen/synchDb/{tableName}` | ✓ |
-| GET | `/tool/gen/batchGenCode` | ✓ |

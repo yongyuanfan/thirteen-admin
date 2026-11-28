@@ -119,9 +119,6 @@ func TestEnvOverridesAllSections(t *testing.T) {
       port: 6379
       password: base
       db: 0
-  features:
-    code_gen_enabled: false
-    swagger_enabled: false
 `)
 	envs := map[string]string{
 		"APP_MODE": "dev", "APP_NAME": "env-app",
@@ -138,7 +135,6 @@ func TestEnvOverridesAllSections(t *testing.T) {
 		"POSTGRES_PASSWORD": "pg-pass", "POSTGRES_DATABASE": "pg-db", "POSTGRES_SSLMODE": "require",
 		"CACHE_DRIVER": "redis", "CACHE_FILE_PATH": "/tmp/env-cache",
 		"REDIS_HOST": "redis-env", "REDIS_PORT": "6380", "REDIS_PASSWORD": "redis-pass", "REDIS_DB": "2",
-		"FEATURE_CODE_GEN_ENABLED": "true", "FEATURE_SWAGGER_ENABLED": "true",
 	}
 	for k, v := range envs {
 		t.Setenv(k, v)
@@ -162,7 +158,6 @@ func TestEnvOverridesAllSections(t *testing.T) {
 		{"pg.host", app.Database.Postgres.Host, "pg-env"}, {"pg.sslmode", app.Database.Postgres.SSLMode, "require"},
 		{"cache.driver", app.Cache.Driver, "redis"}, {"cache.file", app.Cache.File.Path, "/tmp/env-cache"},
 		{"redis.host", app.Cache.Redis.Host, "redis-env"}, {"redis.port", app.Cache.Redis.Port, 6380}, {"redis.db", app.Cache.Redis.DB, 2},
-		{"feature.codegen", app.Features.CodeGenEnabled, true}, {"feature.swagger", app.Features.SwaggerEnabled, true},
 	}
 	for _, c := range checks {
 		if c.got != c.want {

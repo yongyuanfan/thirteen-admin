@@ -25,7 +25,6 @@
 | [monitor/online.md](./monitor/online.md) | 在线用户 |
 | [monitor/cache.md](./monitor/cache.md) | 缓存监控 |
 | [monitor/server.md](./monitor/server.md) | 服务监控 |
-| [tool/gen.md](./tool/gen.md) | 代码生成 |
 
 ## 环境与前缀
 
@@ -47,17 +46,7 @@
 | 公共上传下载 | 3 |
 | 系统管理 | ~70 |
 | 监控 | ~30 |
-| 代码生成 | ~11 |
-| **合计** | **~120+**（含 export / import） |
-
-## 嵌入页（非 JSON API）
-
-前端部分页面以 iframe 打开，不走 axios 业务信封：
-
-| 路径 | 用途 |
-|------|------|
-| `/swagger-ui/index.html` | API 文档页（可选） |
-| `/v3/api-docs/*` | OpenAPI（可选，开发代理已配置） |
+| **合计** | **~110+**（含 export / import） |
 
 ## 数据库
 

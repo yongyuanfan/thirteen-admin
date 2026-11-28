@@ -11,7 +11,6 @@ import (
 
 	"thirteen-admin/app/models"
 	"thirteen-admin/internal/base/service"
-	"thirteen-admin/internal/config"
 	"thirteen-admin/internal/storage"
 
 	"golang.org/x/crypto/bcrypt"
@@ -324,12 +323,6 @@ func (s *AuthService) GetRouters(userID uint) ([]map[string]any, error) {
 	}
 	var menus []models.Menu
 	q := s.DB.Model(&models.Menu{}).Where("status = ? AND menu_type IN ?", "0", []string{"M", "C"}).Order("parent_id asc, order_num asc")
-	if !config.GetApplication().Features.CodeGenEnabled {
-		q = q.Where("path <> ? AND (component IS NULL OR component <> ?)", "gen", "tool/gen/index")
-	}
-	if !config.GetApplication().Features.SwaggerEnabled {
-		q = q.Where("path <> ? AND (component IS NULL OR component <> ?)", "swagger", "tool/swagger/index")
-	}
 	if !isAdminRole(roles) {
 		var menuIDs []uint
 		err = s.DB.Table("sys_role_menu rm").

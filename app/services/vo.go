@@ -342,68 +342,6 @@ func JobLogToMap(j *models.JobLog) map[string]any {
 	}
 }
 
-// GenTableToMap 代码生成表 VO。
-func GenTableToMap(t *models.GenTable) map[string]any {
-	if t == nil {
-		return nil
-	}
-	return map[string]any{
-		"tableId":        t.ID,
-		"tableName":      t.Name,
-		"tableComment":   t.TableComment,
-		"subTableName":   t.SubTableName,
-		"subTableFkName": t.SubTableFkName,
-		"className":      t.ClassName,
-		"tplCategory":    t.TplCategory,
-		"tplWebType":     t.TplWebType,
-		"packageName":    t.PackageName,
-		"moduleName":     t.ModuleName,
-		"businessName":   t.BusinessName,
-		"functionName":   t.FunctionName,
-		"functionAuthor": t.FunctionAuthor,
-		"formColNum":     t.FormColNum,
-		"genType":        t.GenType,
-		"genPath":        t.GenPath,
-		"options":        t.Options,
-		"createdBy":      t.CreatedBy,
-		"createdAt":      FormatTimeVal(t.CreatedAt),
-		"updatedBy":      t.UpdatedBy,
-		"updatedAt":      FormatTimeVal(t.UpdatedAt),
-		"remark":         t.Remark,
-	}
-}
-
-// GenTableColumnToMap 代码生成列 VO。
-func GenTableColumnToMap(c *models.GenTableColumn) map[string]any {
-	if c == nil {
-		return nil
-	}
-	tableID := uint(0)
-	if c.TableID != nil {
-		tableID = *c.TableID
-	}
-	return map[string]any{
-		"columnId":      c.ID,
-		"tableId":       tableID,
-		"columnName":    c.ColumnName,
-		"columnComment": c.ColumnComment,
-		"columnType":    c.ColumnType,
-		"javaType":      c.JavaType,
-		"javaField":     c.JavaField,
-		"isPk":          c.IsPk,
-		"isIncrement":   c.IsIncrement,
-		"isRequired":    c.IsRequired,
-		"isInsert":      c.IsInsert,
-		"isEdit":        c.IsEdit,
-		"isList":        c.IsList,
-		"isQuery":       c.IsQuery,
-		"queryType":     c.QueryType,
-		"htmlType":      c.HTMLType,
-		"dictType":      c.DictType,
-		"sort":          c.Sort,
-	}
-}
-
 // FlexInt 从 JSON 混合类型解析 int。
 func FlexInt(v any, def int) int {
 	switch t := v.(type) {

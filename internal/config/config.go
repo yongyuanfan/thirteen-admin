@@ -150,8 +150,6 @@ func applyEnvOverrides(app *Application) {
 	setString("REDIS_PASSWORD", &app.Cache.Redis.Password)
 	setInt("REDIS_DB", &app.Cache.Redis.DB)
 
-	setBool("FEATURE_CODE_GEN_ENABLED", &app.Features.CodeGenEnabled)
-	setBool("FEATURE_SWAGGER_ENABLED", &app.Features.SwaggerEnabled)
 }
 
 // validate 校验生产环境的关键配置，避免默认密钥/弱口令上线。

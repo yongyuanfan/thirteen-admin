@@ -8,11 +8,4 @@ type Application struct {
 	Logging  Logging  `yaml:"logging"`
 	Database Database `yaml:"database"`
 	Cache    Cache    `yaml:"cache"`
-	Features Features `yaml:"features"`
-}
-
-// Features 高风险/开发辅助功能的开关，默认关闭。
-type Features struct {
-	CodeGenEnabled bool `yaml:"code_gen_enabled"`
-	SwaggerEnabled bool `yaml:"swagger_enabled"`
 }

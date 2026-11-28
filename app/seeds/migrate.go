@@ -38,7 +38,5 @@ func AutoMigrate(db *gorm.DB) error {
 		&models.JobLog{},
 		&models.Notice{},
 		&models.NoticeRead{},
-		&models.GenTable{},
-		&models.GenTableColumn{},
 	)
 }

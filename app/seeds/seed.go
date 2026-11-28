@@ -16,21 +16,39 @@ import (
 var safeTableName = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
 // CleanupObsolete 清理已废弃的菜单与关联（幂等）。
+// 目前清理：druid 监控菜单、系统工具模块（含代码生成/表单构建/系统接口）及其旧表。
 func CleanupObsolete(db *gorm.DB) error {
+	if err := cleanupMenus(db, "druid",
+		"path = ? OR component = ? OR perms = ?", "druid", "monitor/druid/index", "monitor:druid:list"); err != nil {
+		return err
+	}
+	if err := cleanupMenus(db, "tool",
+		"path = ? OR component LIKE ? OR perms LIKE ?", "tool", "tool/%", "tool:%"); err != nil {
+		return err
+	}
+	for _, table := range []string{"gen_table_column", "gen_table"} {
+		if db.Migrator().HasTable(table) {
+			if err := db.Migrator().DropTable(table); err != nil {
+				return fmt.Errorf("drop obsolete table %s: %w", table, err)
+			}
+		}
+	}
+	return nil
+}
+
+func cleanupMenus(db *gorm.DB, label, query string, args ...any) error {
 	var ids []uint
-	if err := db.Model(&models.Menu{}).
-		Where("path = ? OR component = ? OR perms = ?", "druid", "monitor/druid/index", "monitor:druid:list").
-		Pluck("id", &ids).Error; err != nil {
-		return fmt.Errorf("find druid menus: %w", err)
+	if err := db.Model(&models.Menu{}).Where(query, args...).Pluck("id", &ids).Error; err != nil {
+		return fmt.Errorf("find %s menus: %w", label, err)
 	}
 	if len(ids) == 0 {
 		return nil
 	}
 	if err := db.Where("menu_id IN ?", ids).Delete(&models.RoleMenu{}).Error; err != nil {
-		return fmt.Errorf("delete druid role_menu: %w", err)
+		return fmt.Errorf("delete %s role_menu: %w", label, err)
 	}
 	if err := db.Where("id IN ?", ids).Delete(&models.Menu{}).Error; err != nil {
-		return fmt.Errorf("delete druid menus: %w", err)
+		return fmt.Errorf("delete %s menus: %w", label, err)
 	}
 	return nil
 }

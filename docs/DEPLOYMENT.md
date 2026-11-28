@@ -64,10 +64,9 @@ JWT_SECRET=... MYSQL_PASSWORD=... docker compose up -d
 - 会话：access token 只在前端内存，refresh token 通过 `HttpOnly; Secure; SameSite=Strict` Cookie 下发；网关需保留 `Cookie` 与 `X-Forwarded-Proto` 头。
 - 定期轮换 `JWT_SECRET` 后所有会话失效，需评估窗口。
 - 上传限制 10MB，仅允许 jpg/jpeg/png/gif/webp/pdf/docx/xlsx/pptx/zip/txt/csv，服务端校验文件头。
-- 代码生成默认关闭；仅在开发环境通过 `features.code_gen_enabled: true` 开启。
 - 定时任务只允许受控目标：`heartbeat`、`cleanOperLog`、`cleanLogininfor`、`cleanJobLog`。
 - 登录连续失败 5 次锁定 15 分钟，可通过登录日志页解锁。
 
 ## 6. PostgreSQL 说明
 
-当前种子 SQL 与代码生成使用 MySQL 方言；`database.driver=postgres` 仅适用于已由外部完成建表/初始化的环境，代码生成相关功能请勿使用。若需要完整的 PostgreSQL 支持，需要单独提供 `docs/thirteen-admin-postgres.sql` 并调整代码生成查询。
+当前种子 SQL 使用 MySQL 方言；`database.driver=postgres` 仅适用于已由外部完成建表/初始化的环境。若需要完整的 PostgreSQL 支持，需要单独提供 `docs/thirteen-admin-postgres.sql`。
